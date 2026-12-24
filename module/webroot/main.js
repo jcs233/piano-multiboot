@@ -6,31 +6,38 @@ const I18N = {
   zh: {
     subtitle: 'Xiaomi Pad 8 Pro · MultiBoot v2',
     reading: '正在读取状态…',
-    deepChecking: '后台校验 OTA / 完整性…',
-    slotPrefix: '槽位 ',
+    deepChecking: '正在校验引导和系统更新…',
+    appTitle: 'Piano 多系统',
+    refresh: '刷新', close: '关闭', clear: '清除',
+    slotLabel: '当前槽位', countLabel: '系统条目', savedRoute: '已保存的启动项',
+    capFree: '可用 {size}', capUsed: '已用 {used} / {total}',
+    unavailable: '无法读取引导状态', pending: '未保存',
+    rebootTitle: '保存并立即重启？',
+    targetChanged: '引导状态已变化，请重新确认启动项。',
+    rebootBody: '默认启动项将设为「{name}」。请先保存其他应用中的工作。',
     navBoot: '启动选择',
     navEntries: '条目管理',
-    bootCapLbl: 'BOOT 分区空间 (96 MB)',
-    bootTitle: '默认启动条目',
-    bootSub: '选择下次开机的默认启动项',
-    bootVolHint: '开机logo出现后按任意音量键可进入多系统选单',
-    usbChargerTitle: '关机插电自动进入充电模式',
-    usbChargerDesc: '其他系统关机或拔线关机后插电，直接进入原厂充电界面（长按电源键正常开机）',
+    bootCapLbl: 'BOOT 分区空间',
+    bootTitle: '默认启动项',
+    setupTitle: '引导设置',
+    bootSub: '选择下次开机进入的系统或选单',
+    bootVolHint: '开机标志出现后，按任一音量键可进入多系统选单。',
+    usbChargerTitle: '关机插电充电',
+    usbChargerDesc: '关机后插电只充电，长按电源键开机。更改立即生效。',
     usbChargerNeedCore: '当前 BOOT 中的多系统 Selector 与模块版本不一致，请先同步上方引导组件后再启用',
     usbChargerChecking: '正在校验引导组件版本…',
     usbChargerOnOk: '已开启关机插电自动充电模式',
     usbChargerOffOk: '已关闭关机插电自动充电模式（恢复官方插电自动开机）',
-    gotoEntries: '管理条目 ›',
+    gotoEntries: '管理条目',
     gotoEntriesImport: '前往条目管理导入镜像',
     gotoEntriesManage: '管理待安装条目',
     capStagedNote: '尚未写入 BOOT · 待安装队列已选 {count} 项（约 {size}），点击上方「{action}」即可生效',
     capStagedNoActionNote: '尚未写入 BOOT · 待安装队列已选 {count} 项（约 {size}）',
-    capEmptyNote: '尚未安装多系统引导 · 点击下方「+ 新增」导入首个 UEFI / 系统镜像',
+    capEmptyNote: '分区总容量为 96 MiB。安装后可查看已用和剩余空间。',
     capEmptyMigrateNote: '当前为 SunUEFI 合体引导 · 可直接点击上方「立即升级」保留 LINUX，或点下方「+ 新增」添加其他镜像',
     capForeignNote: '检测到不支持的外部引导，请先刷回同版本原厂 BOOT 再安装 MultiBoot v2',
     optMenu: '多系统选单',
-    optMenuDesc: '5 秒自动进 Android',
-    routeDefaultPrefix: '默认 ',
+    optMenuDesc: '等待 5 秒后自动启动 Android',
     tileKindAndroid: '原厂 Android GKI',
     tileKindAuxos: 'AuxiliaryOS · Windows',
     tileKindSunuefi: 'SunUEFI · Linux',
@@ -38,8 +45,8 @@ const I18N = {
     tileHiddenDesc: '选单中已隐藏（设为默认仍可直接启动）',
     saveOnly: '保存',
     saveReboot: '保存并重启',
-    entriesTitle: '系统条目与 UEFI 管理',
-    entriesSub: '增删条目、瞬时显示/隐藏、统一升级任意 UEFI / AuxOS',
+    entriesTitle: '系统条目',
+    entriesSub: '管理镜像和开机选单中的可见性',
     entriesSubStaging: '安装前可自由增删要导入的 UEFI / 系统镜像（已选 {count} 项 · 约 {size}，暂不写入 BOOT）',
     entriesSubStagingEmpty: '尚未选择任何条目，点击右上角「+ 新增」导入 .uefi / SunUEFI / AuxiliaryOS / UEFI 镜像',
     entriesSubMigrateEmpty: '可直接点击上方「立即升级」保留原 SunUEFI 的 LINUX，或点右上角「+ 新增」添加更多镜像',
@@ -49,7 +56,7 @@ const I18N = {
     hiddenTag: '已隐藏',
     stagedTag: '待安装',
     bootEmptyTitle: '当前为原厂 Android 引导',
-    bootEmptyDesc: '尚未安装多系统引导到 BOOT；安装完成后此处将自动同步已装入的系统条目',
+    bootEmptyDesc: '导入系统镜像并安装后，即可选择开机选单或直接启动某个系统。原厂 Android 会保留。',
     bootEmptyMigrateTitle: '当前为 SunUEFI 合体引导',
     bootEmptyMigrateDesc: '尚未升级至 MultiBoot v2；点击上方「立即升级」完成迁移后，此处将同步全部系统条目',
     bootEmptyForeignTitle: '检测到不支持的外部引导',
@@ -98,7 +105,7 @@ const I18N = {
     dirLoading: '正在读取目录…',
     cancel: '取消',
     confirm: '确认',
-    stReady: '多系统 v2 已就绪',
+    stReady: '多系统已就绪',
     stStock: '当前为原厂引导',
     stMigrate: '检测到 SunUEFI 合体引导（可无损升级）',
     stMismatch: '内核不一致，请先重启',
@@ -193,30 +200,37 @@ const I18N = {
     subtitle: 'Xiaomi Pad 8 Pro · MultiBoot v2',
     reading: 'Loading…',
     deepChecking: 'Checking OTA & integrity…',
-    slotPrefix: 'Slot ',
+    appTitle: 'Piano MultiBoot',
+    refresh: 'Refresh', close: 'Close', clear: 'Clear',
+    slotLabel: 'Active slot', countLabel: 'OS entries', savedRoute: 'Saved default',
+    capFree: '{size} available', capUsed: '{used} of {total} used',
+    unavailable: 'Boot status unavailable', pending: 'Unsaved',
+    rebootTitle: 'Save and restart now?',
+    targetChanged: 'Boot settings changed. Check the selected system and try again.',
+    rebootBody: 'Your default will be set to “{name}”. Save your work in other apps before restarting.',
     navBoot: 'Boot',
     navEntries: 'Entries',
-    bootCapLbl: 'BOOT Partition Space (96 MB)',
-    bootTitle: 'Default Boot Entry',
-    bootSub: 'Choose what starts by default on next boot',
+    bootCapLbl: 'BOOT storage',
+    bootTitle: 'Default boot option',
+    setupTitle: 'Boot setup',
+    bootSub: 'Choose what opens at startup.',
     bootVolHint: 'Press any volume key after the boot logo appears to enter the multi-boot menu',
-    usbChargerTitle: 'Auto Off-Mode Charging on Plug-In',
-    usbChargerDesc: 'Enter stock charging screen when plugged in after shutdown from any OS (power key boots normally)',
+    usbChargerTitle: 'Charge while powered off',
+    usbChargerDesc: 'Plug in to charge without booting. Hold Power to start. Takes effect immediately.',
     usbChargerNeedCore: 'Installed MultiBoot Selector differs from this module. Sync boot components above to enable.',
     usbChargerChecking: 'Checking boot component version…',
     usbChargerOnOk: 'Enabled auto off-mode charging on USB plug-in',
     usbChargerOffOk: 'Disabled auto off-mode charging (stock auto-boot on plug-in)',
-    gotoEntries: 'Manage ›',
+    gotoEntries: 'Manage',
     gotoEntriesImport: 'Go to Entries to Import',
     gotoEntriesManage: 'Manage Staged Entries',
     capStagedNote: 'Not flashed yet · {count} staged ({size}). Tap "{action}" above to write BOOT.',
     capStagedNoActionNote: 'Not flashed yet · {count} staged ({size}).',
-    capEmptyNote: 'MultiBoot not installed yet · Tap "+ Add" below to import your first UEFI / OS image.',
+    capEmptyNote: 'This partition holds 96 MiB. Usage and free space will appear after installation.',
     capEmptyMigrateNote: 'SunUEFI combined BOOT detected · Tap "Upgrade Now" above to keep LINUX, or tap "+ Add" below for more entries.',
     capForeignNote: 'Unsupported external wrapper detected. Flash the matching stock BOOT before installing MultiBoot v2.',
-    optMenu: 'Multi-Boot Menu',
-    optMenuDesc: 'Auto Android in 5s',
-    routeDefaultPrefix: 'Default ',
+    optMenu: 'Boot menu',
+    optMenuDesc: 'Starts Android after 5 seconds',
     tileKindAndroid: 'Stock Android GKI',
     tileKindAuxos: 'AuxiliaryOS · Windows',
     tileKindSunuefi: 'SunUEFI · Linux',
@@ -224,8 +238,8 @@ const I18N = {
     tileHiddenDesc: 'Hidden in menu (still starts directly as default)',
     saveOnly: 'Save',
     saveReboot: 'Save & Reboot',
-    entriesTitle: 'OS Entries & Unified UEFI Manager',
-    entriesSub: 'Add/remove entries, instant show/hide, upgrade any UEFI / AuxOS',
+    entriesTitle: 'System entries',
+    entriesSub: 'Manage images and visibility in the boot menu.',
     entriesSubStaging: 'Import UEFI / OS images before install ({count} selected · ~{size}, not flashed yet)',
     entriesSubStagingEmpty: 'No entries selected yet. Tap "+ Add" to import a .uefi / SunUEFI / AuxiliaryOS / UEFI image.',
     entriesSubMigrateEmpty: 'Tap "Upgrade Now" above to keep the SunUEFI LINUX entry, or tap "+ Add" to stage more images.',
@@ -235,7 +249,7 @@ const I18N = {
     hiddenTag: 'Hidden',
     stagedTag: 'Staged',
     bootEmptyTitle: 'Running Stock Android BOOT',
-    bootEmptyDesc: 'MultiBoot is not installed yet. Boot targets will sync automatically after installation.',
+    bootEmptyDesc: 'Import an image and install MultiBoot to choose a default system or open the boot menu at startup. Stock Android stays available.',
     bootEmptyMigrateTitle: 'Running SunUEFI Combined BOOT',
     bootEmptyMigrateDesc: 'Not upgraded to MultiBoot v2 yet. Tap "Upgrade Now" above to migrate and sync all boot entries here.',
     bootEmptyForeignTitle: 'Unsupported External BOOT Wrapper',
@@ -284,12 +298,12 @@ const I18N = {
     dirLoading: 'Loading folder…',
     cancel: 'Cancel',
     confirm: 'Confirm',
-    stReady: 'MultiBoot v2 Ready',
+    stReady: 'MultiBoot ready',
     stStock: 'Stock BOOT',
     stMigrate: 'SunUEFI Combined Boot Detected',
     stMismatch: 'Kernel Mismatch — Reboot First',
     stForeign: 'Unsupported External Wrapper',
-    routeMenu: 'Multi-Boot Menu',
+    routeMenu: 'Boot menu',
     routeNone: 'Not Installed',
     otaPreTitle: 'Pending OTA Update ({slot})',
     otaPreDesc: 'Patch before rebooting to keep MultiBoot',
@@ -378,14 +392,15 @@ const I18N = {
 };
 
 const ICON_SVG = {
-  menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="7.5" height="16" rx="2"/><rect x="13.5" y="4" width="7.5" height="16" rx="2"/></svg>',
-  android: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2.5" width="14" height="19" rx="3"/><line x1="10" y1="18" x2="14" y2="18"/></svg>',
-  windows: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 4.5l8-1.1v7.8H3V4.5zm9-1.2L21 2v9.2h-9V3.3zM3 12.2h8v7.8l-8-1.1v-6.7zm9 0h9V21.5l-9-1.3v-8z"/></svg>',
+  menu: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2.4"/><rect x="13" y="3" width="8" height="8" rx="2.4" opacity=".76"/><rect x="3" y="13" width="8" height="8" rx="2.4" opacity=".76"/><rect x="13" y="13" width="8" height="8" rx="2.4"/></svg>',
+  android: '<svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M1 17a11 11 0 0 1 22 0H1Zm6.6-3a1.1 1.1 0 1 0 0-2.2 1.1 1.1 0 0 0 0 2.2Zm8.8 0a1.1 1.1 0 1 0 0-2.2 1.1 1.1 0 0 0 0 2.2Z"/><path d="m7 8-2.4-4M17 8l2.4-4" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"/></svg>',
+  windows: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M2.5 2.5h8.7v8.7H2.5zm10.3 0h8.7v8.7h-8.7zM2.5 12.8h8.7v8.7H2.5zm10.3 0h8.7v8.7h-8.7z"/></svg>',
   linux: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><polyline points="7 9 11 12 7 15"/><line x1="13" y1="15" x2="17" y2="15"/></svg>',
   macos: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>',
   uefi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg>',
 };
 
+const SVG_SETTINGS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 6h5m4 0h9M3 12h10m4 0h4M3 18h4m4 0h10"/><circle cx="10" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="9" cy="18" r="2"/></svg>';
 const SVG_EYE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>';
 const SVG_EYE_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
 const SVG_UPGRADE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>';
@@ -402,6 +417,7 @@ let lang = (navigator.language || '').toLowerCase().startsWith('en') ? 'en' : 'z
 let activePage = 'boot'; /* 'boot' (default) | 'entries' */
 let cbCounter = 0;
 let curStatus = null;
+let statusError = '';
 let selectedTarget = 'menu'; /* 'menu' or 'entry:0'..'entry:5' */
 let busy = false;
 let deepLoading = false;
@@ -433,11 +449,14 @@ function shellQuote(s) {
   return "'" + String(s).replace(/'/g, "'\\''") + "'";
 }
 
+let toastTimeout;
 function showToast(msg, kind) {
+  clearTimeout(toastTimeout);
   const el = $('toast');
   if (!msg) { el.className = 'toast hidden'; el.textContent = ''; return; }
   el.className = 'toast' + (kind ? ' ' + kind : '');
   el.textContent = msg;
+  if (kind === 'ok') toastTimeout = setTimeout(() => showToast(''), 3500);
 }
 
 function execAction(action, ...args) {
@@ -489,6 +508,8 @@ function switchPage(page) {
   $('page-entries').classList.toggle('hidden', isBoot);
   $('tab-boot').classList.toggle('active', isBoot);
   $('tab-boot').setAttribute('aria-selected', isBoot ? 'true' : 'false');
+  $('tab-boot').tabIndex = isBoot ? 0 : -1;
+  $('tab-entries').tabIndex = isBoot ? -1 : 0;
   $('tab-entries').classList.toggle('active', !isBoot);
   $('tab-entries').setAttribute('aria-selected', !isBoot ? 'true' : 'false');
   renderState();
@@ -496,6 +517,12 @@ function switchPage(page) {
 
 function applyI18n() {
   document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
+  document.title = t('appTitle');
+  document.querySelectorAll('[data-label]').forEach((el) => {
+    el.title = t(el.dataset.label);
+    el.setAttribute('aria-label', el.title);
+  });
+  $('btn-lang').setAttribute('aria-label', lang === 'zh' ? 'English' : '简体中文');
   $('btn-lang').textContent = lang === 'zh' ? 'EN' : '中文';
   document.querySelectorAll('[data-i18n]').forEach((el) => {
     const k = el.getAttribute('data-i18n');
@@ -553,8 +580,20 @@ function bootTileDesc(entry) {
   return t('tileKindUefi');
 }
 
+function savedTarget(st) {
+  const target = Number(st.target || 0);
+  return target === 0 ? 'menu' : 'entry:' + (target - 1);
+}
+
+function targetName(st, key) {
+  if (key === 'menu') return t('routeMenu');
+  const entry = installedEntries(st).find((e) => 'entry:' + e.id === key);
+  return entry ? entry.name : String(st.target_name || '–').toUpperCase();
+}
+
 function renderBootModes(st) {
   const grid = $('mode-grid');
+  const hadFocus = grid.contains(document.activeElement);
   grid.innerHTML = '';
   const live = installedEntries(st);
   const actionBar = $('boot-action-bar');
@@ -567,9 +606,10 @@ function renderBootModes(st) {
     if (actionBar) actionBar.classList.add('hidden');
     if (volHint) volHint.classList.add('hidden');
     if (usbRow) usbRow.classList.add('hidden');
-    const foreignBlocked = !!(st && st.foreign_wrapper && !st.foreign_restorable);
-    const isMigrate = !!(st && st.ota_state === 'migrate_multiboot');
-    const cfgs = (st && Array.isArray(st.config_entries)) ? st.config_entries : [];
+    if (!st) return;
+    const foreignBlocked = st.foreign_wrapper && !st.foreign_restorable;
+    const isMigrate = st.ota_state === 'migrate_multiboot';
+    const cfgs = Array.isArray(st.config_entries) ? st.config_entries : [];
     const empty = document.createElement('div');
     empty.className = 'mode-empty';
     empty.innerHTML =
@@ -587,10 +627,10 @@ function renderBootModes(st) {
       : isMigrate
         ? t('bootEmptyMigrateDesc')
         : t('bootEmptyDesc');
-    if (st && !st.wrapped && !foreignBlocked) {
+    if (!st.wrapped && !foreignBlocked && st.ota_state !== 'post_reboot_ota') {
       const goBtn = document.createElement('button');
       goBtn.type = 'button';
-      goBtn.className = 'btn soft full';
+      goBtn.className = cfgs.length || isMigrate ? 'btn soft full' : 'btn primary full';
       goBtn.textContent = cfgs.length > 0 ? t('gotoEntriesManage') : t('gotoEntriesImport');
       goBtn.addEventListener('click', () => switchPage('entries'));
       empty.appendChild(goBtn);
@@ -631,7 +671,9 @@ function renderBootModes(st) {
     btn.className = 'mode-tile';
     btn.setAttribute('role', 'radio');
     btn.setAttribute('data-target', targetKey);
-    btn.setAttribute('aria-checked', selectedTarget === targetKey ? 'true' : 'false');
+    const checked = selectedTarget === targetKey;
+    btn.setAttribute('aria-checked', String(checked));
+    btn.tabIndex = checked ? 0 : -1;
     btn.disabled = disabled;
     const ic = ICON_SVG[iconKey] || ICON_SVG.uefi;
     const cls = ICON_CLS[iconKey] || 'uefi-ic';
@@ -640,6 +682,12 @@ function renderBootModes(st) {
       '<div class="tile-copy"><div class="tile-title-row"><strong></strong></div><span class="tile-desc"></span></div>' +
       '<span class="radio-dot"></span>';
     btn.querySelector('strong').textContent = title;
+    if (checked && targetKey !== savedTarget(st)) {
+      const badge = document.createElement('span');
+      badge.className = 'badge staged';
+      badge.textContent = t('pending');
+      btn.querySelector('.tile-title-row').appendChild(badge);
+    }
     if (isHidden) {
       const hb = document.createElement('span');
       hb.className = 'badge warn';
@@ -650,7 +698,7 @@ function renderBootModes(st) {
     btn.addEventListener('click', () => {
       if (btn.disabled) return;
       selectedTarget = targetKey;
-      renderState();
+      renderBootModes(st);
     });
     return btn;
   };
@@ -660,6 +708,7 @@ function renderBootModes(st) {
     const tKey = 'entry:' + e.id;
     grid.appendChild(makeTile(tKey, e.icon, e.name, bootTileDesc(e), !!e.hidden));
   });
+  if (hadFocus) grid.querySelector('[aria-checked=true]').focus({ preventScroll: true });
 }
 
 function renderEntriesList(st, entries, canMutate, canSwitch) {
@@ -727,6 +776,7 @@ function renderEntriesList(st, entries, canMutate, canSwitch) {
         bVis.type = 'button';
         bVis.className = 'act-btn' + (e.hidden ? ' active' : '');
         bVis.title = e.hidden ? t('actShow') : t('actHide');
+        bVis.setAttribute('aria-label', bVis.title);
         bVis.innerHTML = e.hidden ? SVG_EYE_OFF : SVG_EYE;
         bVis.disabled = !canSwitch;
         bVis.addEventListener('click', () => toggleEntryHidden(e));
@@ -739,7 +789,7 @@ function renderEntriesList(st, entries, canMutate, canSwitch) {
         bDirect.className = 'act-btn';
         bDirect.title = t('directWinSettings');
         bDirect.setAttribute('aria-label', t('directWinSettings'));
-        bDirect.textContent = '⚙';
+        bDirect.innerHTML = SVG_SETTINGS;
         bDirect.disabled = !canMutate;
         bDirect.addEventListener('click', () => openWindowsDirectSettings(e));
         acts.appendChild(bDirect);
@@ -750,6 +800,7 @@ function renderEntriesList(st, entries, canMutate, canSwitch) {
       bUpg.type = 'button';
       bUpg.className = 'act-btn';
       bUpg.title = t('actUpgrade');
+      bUpg.setAttribute('aria-label', bUpg.title);
       bUpg.innerHTML = SVG_UPGRADE;
       bUpg.disabled = !canMutate;
       bUpg.addEventListener('click', () => startUpgradeEntry(e));
@@ -760,6 +811,7 @@ function renderEntriesList(st, entries, canMutate, canSwitch) {
       bRem.type = 'button';
       bRem.className = 'act-btn danger';
       bRem.title = t('actRemove');
+      bRem.setAttribute('aria-label', bRem.title);
       bRem.innerHTML = SVG_TRASH;
       bRem.disabled = !canMutate;
       bRem.addEventListener('click', () => triggerRemoveEntry(e));
@@ -795,8 +847,18 @@ function renderState() {
   const cfgBytes = cfgEntries.reduce((acc, c) => acc + Number(c.bytes || 0), 0);
   const cfgNames = cfgEntries.map((c) => c.name).join(' / ');
 
+  $('sec-boot').classList.toggle('hidden', !st);
+  $('boot-title').textContent = t(st && st.wrapped ? 'bootTitle' : 'setupTitle');
+  $('btn-goto-entries').classList.toggle('hidden', !st || !st.wrapped);
+  $('boot-sub').classList.toggle('hidden', !st || !st.wrapped);
+  $('sec-entries').classList.toggle('hidden', !st);
+  $('status-chips').classList.toggle('hidden', !st);
+  $('sec-capacity').classList.toggle('hidden', !st);
+  $('tab-entries').disabled = !st;
   if (!st) {
-    dot.className = 'dot warn'; head.textContent = t('reading');
+    dot.className = statusError ? 'dot err' : 'dot hidden';
+    head.textContent = t(statusError ? 'unavailable' : 'reading');
+    if (statusError) showToast(window.ksu ? statusError : t('needManager'), 'err');
   } else if (foreignBlocked) {
     dot.className = 'dot err'; head.textContent = t('stForeign');
   } else if (!st.kernel_matches_running) {
@@ -809,37 +871,12 @@ function renderState() {
     dot.className = 'dot warn'; head.textContent = t('stStock');
   }
 
-  const slotTxt = st ? (t('slotPrefix') + st.slot) : '-';
+  const slotTxt = st ? String(st.slot || '–').replace(/^_/, '').toUpperCase() : '–';
   $('chip-slot').textContent = slotTxt;
   $('cap-slot').textContent = slotTxt;
-  let routeTxt = '-';
-  if (st) {
-    if (!st.wrapped) routeTxt = t('routeNone');
-    else if (st.target === 0 || st.target_name === 'menu') routeTxt = t('routeMenu');
-    else routeTxt = t('routeDefaultPrefix') + String(st.target_name || '').toUpperCase();
-  }
-  $('chip-route').textContent = routeTxt;
-  const tabBadge = $('tab-entries-badge');
-  let countTxt = '-';
-  if (!st) {
-    countTxt = '-';
-    tabBadge.classList.add('hidden');
-  } else if (st.wrapped) {
-    const n = installedEntries(st).length;
-    countTxt = n + ' / 6 OS';
-    tabBadge.textContent = n + '/6';
-    tabBadge.classList.remove('hidden');
-  } else {
-    countTxt = cfgEntries.length > 0
-      ? fmt('chipStagedCount', { n: cfgEntries.length })
-      : t('chipStagedEmpty');
-    if (cfgEntries.length > 0) {
-      tabBadge.textContent = String(cfgEntries.length);
-      tabBadge.classList.remove('hidden');
-    } else {
-      tabBadge.classList.add('hidden');
-    }
-  }
+  $('chip-route').textContent = st && st.wrapped ? targetName(st, savedTarget(st)) : t('routeNone');
+  const countTxt = st && st.wrapped ? installedEntries(st).length + ' / 6'
+    : cfgEntries.length ? fmt('chipStagedCount', { n: cfgEntries.length }) : t('chipStagedEmpty');
   $('chip-count').textContent = countTxt;
   $('cap-count').textContent = countTxt;
 
@@ -863,11 +900,12 @@ function renderState() {
     const maxB = Number(st.boot_max_bytes || 100663296);
     const free = Math.max(0, maxB - used);
     const pct = Math.min(100, Math.round((used / maxB) * 100));
-    $('cap-text').textContent = fmtSize(used) + ' / ' + fmtSize(maxB) + ' (' + fmtSize(free) + ' free)';
+    $('cap-free').textContent = fmt('capFree', { size: fmtSize(free) });
+    $('cap-text').textContent = fmt('capUsed', { used: fmtSize(used), total: fmtSize(maxB) });
     $('cap-pct').textContent = pct + '%';
     const fill = $('cap-fill');
-    fill.style.width = pct + '%';
-    fill.className = 'cap-fill' + (pct >= 88 ? ' warn' : '');
+    fill.setAttribute('stroke-dasharray', pct + ' 100');
+    fill.classList.toggle('warn', pct >= 88);
     capWrap.classList.remove('hidden');
     capNote.classList.add('hidden');
   } else {
@@ -926,23 +964,13 @@ function renderState() {
       otaCard.className = 'card ota-card warn';
       otaTitle.textContent = fmt('otaInProgTitle', { slot: oSlot });
       otaDesc.textContent = fmt('otaInProgDesc', { slot: oSlot });
-    } else if (otaState === 'not_installed') {
+    } else if (otaState === 'not_installed' && cfgEntries.length > 0) {
       otaCard.className = 'card ota-card';
       otaTitle.textContent = t('otaNotInstTitle');
-      otaDesc.textContent = cfgEntries.length > 0
-        ? fmt('otaNotInstDesc', { count: cfgEntries.length, names: cfgNames, slot: st.slot || '' })
-        : t('otaNotInstEmptyDesc');
-      if (cfgEntries.length === 0 && activePage === 'boot') {
-        otaBtn.textContent = t('otaGoImportBtn');
-        otaBtn.classList.remove('hidden');
-        pendingOtaFn = () => switchPage('entries');
-        otaNeedsSelection = false;
-      } else {
-        otaBtn.textContent = t('otaNotInstBtn');
-        otaBtn.classList.remove('hidden');
-        pendingOtaFn = triggerInstallActive;
-        otaNeedsSelection = cfgEntries.length === 0;
-      }
+      otaDesc.textContent = fmt('otaNotInstDesc', { count: cfgEntries.length, names: cfgNames, slot: st.slot || '' });
+      otaBtn.textContent = t('otaNotInstBtn');
+      otaBtn.classList.remove('hidden');
+      pendingOtaFn = triggerInstallActive;
     } else if (otaState === 'post_reboot_ota') {
       otaCard.className = 'card ota-card';
       otaTitle.textContent = t('otaPostTitle');
@@ -995,9 +1023,8 @@ function renderState() {
   $('btn-refresh').disabled = busy || deepLoading;
   $('top-loader').classList.toggle('hidden', !(busy || deepLoading));
   $('top-loader-entries').classList.toggle('hidden', !(busy || deepLoading));
-  $('status-sync-lbl').classList.toggle('hidden', !deepLoading);
-  const otaNavOnly = cfgEntries.length === 0 && activePage === 'boot' &&
-    (otaState === 'not_installed' || otaState === 'post_reboot_ota');
+  $('status-sync-lbl').classList.toggle('hidden', !deepLoading || !st);
+  const otaNavOnly = cfgEntries.length === 0 && activePage === 'boot' && otaState === 'post_reboot_ota';
   otaBtn.disabled = otaNavOnly
     ? busy
     : (busy || otaNeedsSelection || (pendingOtaFn === triggerInstallInactive ? !canInact : !canWrite));
@@ -1099,7 +1126,7 @@ function closeProgressModal() {
   }
 }
 
-function applyRequestDelta(res) {
+function applyRequestDelta(res, preserveChoice = false) {
   if (!curStatus || !res || typeof res !== 'object') return;
   if (typeof res.target === 'number') curStatus.target = res.target;
   if (typeof res.target_name === 'string') curStatus.target_name = res.target_name;
@@ -1107,8 +1134,7 @@ function applyRequestDelta(res) {
   if (typeof res.hidden_mask === 'number') curStatus.hidden_mask = res.hidden_mask;
   if (typeof res.usb_charger_mode === 'boolean') curStatus.usb_charger_mode = res.usb_charger_mode;
   if (Array.isArray(res.entries) && res.entries.length > 0) curStatus.entries = res.entries;
-  const tNum = Number(curStatus.target || 0);
-  selectedTarget = tNum === 0 ? 'menu' : ('entry:' + (tNum - 1));
+  if (!preserveChoice) selectedTarget = savedTarget(curStatus);
 }
 
 function applyHeavyDelta(res, action) {
@@ -1160,7 +1186,7 @@ function applyHeavyDelta(res, action) {
   if (typeof res.usb_charger_mode === 'boolean') curStatus.usb_charger_mode = res.usb_charger_mode;
   if (typeof res.target === 'number') {
     curStatus.target = res.target;
-    selectedTarget = res.target === 0 ? 'menu' : ('entry:' + (res.target - 1));
+    selectedTarget = savedTarget(curStatus);
   }
   if (typeof res.target_name === 'string') curStatus.target_name = res.target_name;
   if (typeof res.boot_used_bytes === 'number') curStatus.boot_used_bytes = res.boot_used_bytes;
@@ -1272,7 +1298,7 @@ async function toggleEntryHidden(entry) {
   setBusy(true);
   try {
     const res = await execAction('set-hidden', String(entry.id), nextHidden ? '1' : '0');
-    applyRequestDelta(res);
+    applyRequestDelta(res, true);
     showToast(fmt(nextHidden ? 'hiddenEntryOk' : 'shownEntryOk', { name: entry.name }), 'ok');
     if (curStatus && curStatus.other_wrapped) refresh(false);
   } catch (e) {
@@ -1293,7 +1319,7 @@ async function toggleUsbChargerMode(nextOn) {
   setBusy(true);
   try {
     const res = await execAction('set-usb-charger', nextOn ? '1' : '0');
-    applyRequestDelta(res);
+    applyRequestDelta(res, true);
     showToast(t(nextOn ? 'usbChargerOnOk' : 'usbChargerOffOk'), 'ok');
     if (curStatus && curStatus.other_wrapped) refresh(false);
   } catch (e) {
@@ -1340,6 +1366,7 @@ function updateAddNameValidation() {
   const btn = $('btn-confirm-add');
   const v = validateEntryName(inp.value);
   inp.classList.toggle('invalid', !v.ok);
+  inp.setAttribute('aria-invalid', String(!v.ok));
   hint.textContent = v.ok ? t('entryNameHint') : v.error;
   hint.classList.toggle('err', !v.ok);
   btn.disabled = !addFile || !v.ok;
@@ -1382,7 +1409,9 @@ function resetAddForm() {
 function setAddIcon(ic) {
   addSelectedIcon = ic || 'uefi';
   document.querySelectorAll('#icon-choices .ichip').forEach((b) => {
-    b.classList.toggle('active', b.getAttribute('data-icon') === addSelectedIcon);
+    const active = b.dataset.icon === addSelectedIcon;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
   });
 }
 
@@ -1518,7 +1547,7 @@ function triggerRemoveEntry(entry) {
       action: 'remove-entry',
       args: [String(entry.id)],
     });
-  });
+  }, true);
 }
 
 /* ============================================================================
@@ -1588,12 +1617,16 @@ async function browseDir(dir) {
       list.appendChild(empty);
     }
   } catch (e) {
-    list.innerHTML = '<div class="p-empty">' + (e.message || t('failed')) + '</div>';
+    const error = document.createElement('div');
+    error.className = 'p-empty err';
+    error.textContent = e.message || t('failed');
+    list.replaceChildren(error);
   }
 }
 
 /* Confirmation Dialog */
-function openConfirm(title, body, fn) {
+function openConfirm(title, body, fn, destructive = false) {
+  $('modal-confirm').classList.toggle('destructive', destructive);
   $('modal-title').textContent = title;
   $('modal-body').textContent = body;
   pendingModalFn = fn;
@@ -1607,6 +1640,7 @@ function closeConfirm() {
 }
 
 async function refresh(useFastFirst = true) {
+  statusError = '';
   /* Stage 1: Instant fast-status (~60 ms) reads live BOOT metadata + selector/pogo
    * match directly, reusing last-check.json when unchanged in this boot session. */
   if (useFastFirst && !curStatus) {
@@ -1616,12 +1650,7 @@ async function refresh(useFastFirst = true) {
       const fast = await execAction('fast-status');
       if (fast && typeof fast.wrapped === 'boolean') {
         curStatus = fast;
-        if (fast.wrapped) {
-          const tNum = Number(fast.target || 0);
-          selectedTarget = tNum === 0 ? 'menu' : ('entry:' + (tNum - 1));
-        } else {
-          selectedTarget = 'menu';
-        }
+        selectedTarget = savedTarget(fast);
         if (fast.needs_deep_check === false) {
           deepLoading = false;
           renderState();
@@ -1654,13 +1683,14 @@ async function refresh(useFastFirst = true) {
         });
       }
     }
+    // Keep a pending choice across a background verification of the same BOOT.
+    const keepChoice = curStatus && curStatus.wrapped && st && st.wrapped &&
+      curStatus.generation === st.generation && selectedTarget !== savedTarget(curStatus);
     curStatus = st;
-    if (st.wrapped) {
-      const tNum = Number(st.target || 0);
-      selectedTarget = tNum === 0 ? 'menu' : ('entry:' + (tNum - 1));
-    }
+    if (!keepChoice) selectedTarget = st && st.wrapped ? savedTarget(st) : 'menu';
   } catch (e) {
-    showToast(e.message || t('failed'), 'err');
+    statusError = e.message || t('failed');
+    showToast(statusError, 'err');
   } finally {
     deepLoading = false;
     renderState();
@@ -1720,7 +1750,66 @@ document.addEventListener('click', (e) => {
   }
 }, true);
 
+/* Keep keyboard navigation inside the foremost sheet, including the nested file picker. */
+const dialogs = {
+  'add-modal': closeAddModal, 'upgrade-modal': closeUpgradeModal, 'picker-modal': closePicker,
+  'progress-modal': closeProgressModal, 'confirm-modal': closeConfirm,
+};
+
+function setupNavigation() {
+  const panels = Array.from(document.querySelectorAll('.modal'));
+  const previousFocus = new Map();
+  let top;
+  const observer = new MutationObserver(() => {
+    const next = panels.filter((panel) => !panel.classList.contains('hidden')).pop();
+    if (next === top) return;
+    const restore = previousFocus.get(top);
+    if (top && top.classList.contains('hidden')) previousFocus.delete(top);
+    if (next && !previousFocus.has(next)) previousFocus.set(next, document.activeElement);
+    top = next;
+    document.body.classList.toggle('modal-open', !!top);
+    document.querySelector('.app').inert = !!top;
+    panels.forEach((panel) => { panel.inert = panel !== top; });
+    if (restore && restore.isConnected && (!top || top.contains(restore))) restore.focus({ preventScroll: true });
+    else if (top) top.focus({ preventScroll: true });
+  });
+  panels.forEach((panel) => observer.observe(panel, { attributeFilter: ['class'] }));
+
+  document.addEventListener('keydown', (ev) => {
+    if (top) {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        dialogs[top.id]();
+      } else if (ev.key === 'Tab') {
+        const controls = Array.from(top.querySelectorAll('button:enabled, input:enabled'))
+          .filter((el) => el.getClientRects().length);
+        const first = controls[0], last = controls[controls.length - 1];
+        if (!first || ev.target === top || ev.target === (ev.shiftKey ? first : last)) {
+          ev.preventDefault();
+          if (first) (ev.shiftKey ? last : first).focus();
+        }
+      }
+      return;
+    }
+    const role = ev.target.getAttribute('role');
+    if (role !== 'tab' && role !== 'radio') return;
+    const choices = Array.from(ev.target.parentElement.querySelectorAll('button:enabled'));
+    const index = choices.indexOf(ev.target);
+    if (index < 0) return;
+    let next;
+    if (ev.key === 'Home') next = 0;
+    else if (ev.key === 'End') next = choices.length - 1;
+    else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') next = (index + choices.length - 1) % choices.length;
+    else if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') next = (index + 1) % choices.length;
+    else return;
+    ev.preventDefault();
+    choices[next].focus();
+    choices[next].click();
+  });
+}
+
 document.addEventListener('DOMContentLoaded', () => {
+  setupNavigation();
   $('tab-boot').addEventListener('click', () => switchPage('boot'));
   $('tab-entries').addEventListener('click', () => switchPage('entries'));
   $('btn-goto-entries').addEventListener('click', () => switchPage('entries'));
@@ -1743,15 +1832,24 @@ document.addEventListener('DOMContentLoaded', () => {
 
   $('chk-usb-charger').addEventListener('change', (e) => toggleUsbChargerMode(!!e.target.checked));
 
-  $('btn-reboot').addEventListener('click', async () => {
-    setBusy(true);
-    showToast(t('rebooting'), 'ok');
-    try {
-      await execAction('switch-reboot', selectedTarget);
-    } catch (e) {
-      showToast(e.message || t('failed'), 'err');
-      setBusy(false);
-    }
+  $('btn-reboot').addEventListener('click', () => {
+    const target = selectedTarget;
+    const generation = curStatus.generation;
+    const name = targetName(curStatus, target);
+    openConfirm(t('rebootTitle'), fmt('rebootBody', { name }), async () => {
+      if (!curStatus || !curStatus.wrapped || curStatus.generation !== generation || selectedTarget !== target) {
+        showToast(t('targetChanged'), 'err');
+        return;
+      }
+      setBusy(true);
+      showToast(t('rebooting'), 'ok');
+      try {
+        await execAction('switch-reboot', target);
+      } catch (e) {
+        showToast(e.message || t('failed'), 'err');
+        setBusy(false);
+      }
+    });
   });
 
   $('btn-ota-action').addEventListener('click', () => { if (pendingOtaFn) pendingOtaFn(); });
@@ -1763,7 +1861,7 @@ document.addEventListener('DOMContentLoaded', () => {
         okMsg: fmt('otaRestoreOk', { slot }),
         action: 'restore-inactive',
       });
-    });
+    }, true);
   });
 
   /* Add Entry Modal events */
@@ -1777,6 +1875,11 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   $('inp-entry-name').addEventListener('input', updateAddNameValidation);
   document.querySelectorAll('#icon-choices .ichip').forEach((b) => {
+    const icon = document.createElement('span');
+    icon.className = 'tile-icon ' + ICON_CLS[b.dataset.icon];
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = ICON_SVG[b.dataset.icon];
+    b.prepend(icon);
     b.addEventListener('click', () => setAddIcon(b.getAttribute('data-icon')));
   });
   ['add', 'upg'].forEach((prefix) => {
@@ -1848,7 +1951,7 @@ document.addEventListener('DOMContentLoaded', () => {
         okMsg: t('restoreOk'),
         action: 'restore',
       });
-    });
+    }, true);
   });
 
   /* Progress Modal Close */

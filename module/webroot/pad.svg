@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 224" fill="none">
+  <defs>
+    <linearGradient id="rim" x2=".3" y2="1">
+      <stop stop-color="#e3e8f6"/><stop offset=".4" stop-color="#667285"/>
+      <stop offset=".8" stop-color="#c2cad8"/><stop offset="1" stop-color="#768298"/>
+    </linearGradient>
+    <linearGradient id="sky" x2="1" y2=".85">
+      <stop stop-color="#cfefff"/><stop offset=".36" stop-color="#86cbff"/>
+      <stop offset=".7" stop-color="#6489ff"/><stop offset="1" stop-color="#7864f9"/>
+    </linearGradient>
+    <linearGradient id="silk" x1=".15" x2=".9" y2=".6">
+      <stop stop-color="#6fc3ff"/><stop offset=".42" stop-color="#2856f5"/>
+      <stop offset=".73" stop-color="#2830be"/><stop offset="1" stop-color="#99adff"/>
+    </linearGradient>
+    <linearGradient id="fold" x1=".13" y1=".4" x2=".8" y2=".67">
+      <stop stop-color="#e3fbff"/><stop offset=".5" stop-color="#78cdff"/>
+      <stop offset=".83" stop-color="#507aff"/><stop offset="1" stop-color="#413fee"/>
+    </linearGradient>
+    <linearGradient id="edge" x1=".28" y1=".58" x2=".46" y2=".8">
+      <stop stop-color="#e5fdff"/><stop offset=".33" stop-color="#93e5ff"/>
+      <stop offset="1" stop-color="#489bff"/>
+    </linearGradient>
+    <radialGradient id="shadow"><stop stop-color="#153a7a" stop-opacity=".3"/><stop offset="1" stop-color="#153a7a" stop-opacity="0"/></radialGradient>
+    <clipPath id="screen"><rect width="230" height="153" rx="10"/></clipPath>
+  </defs>
+  <ellipse cx="178" cy="203" rx="153" ry="17" fill="url(#shadow)"/>
+  <g transform="translate(76 49) matrix(1 -.125 -.14 .956 0 0)">
+    <rect x="-9" y="-9" width="249" height="174" rx="19" fill="url(#rim)" stroke="#515e73"/>
+    <rect x="-9" y="-9" width="248" height="171" rx="18" fill="#101322" stroke="#afbac9" stroke-width="1.2"/>
+    <circle cx="115" cy="-4.2" r="1.5" fill="#353e55"/>
+    <circle cx="115.4" cy="-4.5" r=".6" fill="#536586"/>
+    <g clip-path="url(#screen)">
+      <path fill="url(#sky)" d="M0 0h230v153H0z"/>
+      <path d="M-20 96C54-12 78 131 159 51S308 31 266 190H-20Z" fill="url(#silk)"/>
+      <path d="M-22 94C73 5 101 155 211 24Q270-38 266 80L155 189H-22Z" fill="url(#fold)"/>
+      <path d="M-20 171C88 56 135 157 227 22C177 139 109 166 25 181Z" fill="url(#edge)"/>
+      <path d="M32 167C118 128 202 119 239 0L259 170Z" fill="url(#silk)"/>
+      <path d="M91 167C181 119 212 106 235 33L248 171Z" fill="url(#fold)"/>
+      <path d="M-8 2h149L12 153H-8z" fill="white" opacity=".065"/>
+    </g>
+  </g>
+</svg>

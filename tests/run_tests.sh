@@ -342,7 +342,7 @@ with zipfile.ZipFile(lite) as z:
     files = {n: z.read(n) for n in z.namelist()}
     for req in ("module.prop", "customize.sh", "manager.sh", "common.sh", "uninstall.sh", "service.sh",
                 "bin/piano-multiboot-repack", "bin/piano-multiboot-request", "THIRD_PARTY.md", "LICENSE",
-                "webroot/index.html", "webroot/main.js", "webroot/style.css"):
+                "webroot/index.html", "webroot/main.js", "webroot/style.css", "webroot/pad.svg"):
         assert req in files, f"Lite ZIP missing {req}"
     assert {n for n in files if n.startswith("payload/")} == {"payload/selector.bin", "payload/pogo_fw.lz4", "payload/policy.json"}
     for n, data in files.items():

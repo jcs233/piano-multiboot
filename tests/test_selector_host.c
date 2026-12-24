@@ -18,6 +18,7 @@ void PianoBootSelectTrace(unsigned Stage, uint64_t Base, uint64_t Dtb) {
   (void)Stage; (void)Base; (void)Dtb;
 }
 
+extern void PianoEarlyPreviewEntrance(unsigned Entry, int KbdState, uint32_t ElapMs);
 extern void PianoEarlyRenderPreviewMeta(const PIANO_MULTI_META *Meta, uint32_t HiddenMask,
                                         unsigned DefaultEntryIdx, unsigned Seconds,
                                         unsigned Permille, int KbdState, int Paused, int Launching);
@@ -391,18 +392,32 @@ int main(void) {
   PIANO_MULTI_META m6 = make_meta(6);
   assert(PianoBootSelectLayoutValid(&m6, 0xA8000000ULL, 0x1A000, 0xB7000000ULL, 0x1000, 0, 0));
 
-  /* 4. Dynamic 2/3/4/5/6-card UI preview rendering sanity + HiddenMask filtering */
-  for (unsigned n = 2; n <= PIANO_MAX_ENTRIES; ++n) {
+  /* Final intro frame must exactly match the static chooser, including the last card. */
+  uint32_t *reference = malloc(sizeof(gFb));
+  assert(reference);
+  for (unsigned n = 1; n <= PIANO_MAX_ENTRIES; ++n) {
     PIANO_MULTI_META m = make_meta(n);
+    if (n == 6) strcpy(m.Entries[5].Name, "WWWWWWWWWWWWWWW");
     memset(gFb, 0, sizeof(gFb));
     PianoEarlyRenderPreviewMeta(&m, 0U, n - 1U, 5, 1000, PIANO_POGO_STATE_READY, 0, 0);
+    memcpy(reference, gFb, sizeof(gFb));
+    PianoEarlyPreviewEntrance(n - 1U, PIANO_POGO_STATE_READY, 95);
+    assert(memcmp(reference, gFb, sizeof(gFb)) != 0);
+    PianoEarlyPreviewEntrance(n - 1U, PIANO_POGO_STATE_READY, 260);
+    assert(memcmp(reference, gFb, sizeof(gFb)) == 0);
     uint64_t nz = 0;
     for (size_t p = 0; p < 3200U * 2136U; p += 17) if (gFb[p]) ++nz;
     assert(nz > 100000);
   }
-  /* Also test 6 entries with 2 hidden -> renders 4-card layout cleanly */
-  memset(gFb, 0, sizeof(gFb));
-  PianoEarlyRenderPreviewMeta(&m6, (1U << 2) | (1U << 5), 3U, 5, 1000, PIANO_POGO_STATE_OFF, 0, 0);
+  /* A hidden default falls back to Android. Visible entries stay mapped to their original IDs. */
+  uint32_t hidden = (1U << 2) | (1U << 5);
+  assert(PianoEarlyChoose(NULL, &m6, hidden, 2U, 0, 0, NULL, 0) == 0U);
+  assert(PianoEarlyChoose(NULL, &m6, hidden, 3U, 0, 0, NULL, 0) == 3U);
+  PianoEarlyRenderPreviewMeta(&m6, hidden, 3U, 5, 1000, PIANO_POGO_STATE_OFF, 1, 0);
+  memcpy(reference, gFb, sizeof(gFb));
+  PianoEarlyRenderPreviewMeta(&m6, hidden, 3U, 0, 1000, PIANO_POGO_STATE_OFF, 0, 1);
+  assert(memcmp(reference, gFb, sizeof(gFb)) != 0);
+  free(reference);
 
   puts("ALL UNIFIED MULTIBOOT v2 SELECTOR HOST TESTS PASSED!");
   return 0;

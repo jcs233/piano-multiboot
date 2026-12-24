@@ -3,56 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
   <title>Piano 多系统</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div class="ambient"></div>
   <main class="app">
     <header class="topbar">
       <div class="brand">
         <div class="brand-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none">
-            <rect x="3" y="4" width="8" height="16" rx="2.5" fill="currentColor" opacity=".95"/>
-            <rect x="13" y="4" width="8" height="16" rx="2.5" fill="currentColor" opacity=".42"/>
+          <svg viewBox="0 0 32 32" fill="currentColor">
+            <rect x="4" y="7" width="6" height="20" rx="3"/>
+            <rect x="13" y="4" width="6" height="18" rx="3" opacity=".84"/>
+            <rect x="22" y="7" width="6" height="13" rx="3" opacity=".68"/>
           </svg>
         </div>
         <div>
-          <h1>Piano 多系统</h1>
+          <h1 data-i18n="appTitle">Piano 多系统</h1>
           <p class="sub" data-i18n="subtitle">Xiaomi Pad 8 Pro · MultiBoot v2</p>
         </div>
       </div>
-
-      <!-- Primary 2-Page Segmented Navigation (inline in landscape, row 2 in portrait) -->
-      <nav class="nav-tabs" role="tablist" aria-label="Pages">
-        <button id="tab-boot" class="nav-tab active" type="button" role="tab" aria-selected="true" aria-controls="page-boot">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/>
-          </svg>
-          <span data-i18n="navBoot">启动选择</span>
-        </button>
-        <button id="tab-entries" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="page-entries">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="4" width="18" height="5" rx="1.5"/><rect x="3" y="10.5" width="18" height="5" rx="1.5"/><rect x="3" y="17" width="18" height="3.5" rx="1.5"/>
-          </svg>
-          <span data-i18n="navEntries">条目管理</span>
-          <span id="tab-entries-badge" class="nav-badge hidden">-</span>
-        </button>
+      <nav class="nav-tabs" role="tablist" aria-label="Piano MultiBoot">
+        <button id="tab-boot" class="nav-tab active" type="button" role="tab" aria-selected="true" aria-controls="page-boot" data-i18n="navBoot">启动选择</button>
+        <button id="tab-entries" class="nav-tab" type="button" role="tab" aria-selected="false" aria-controls="page-entries" tabindex="-1" data-i18n="navEntries">条目管理</button>
       </nav>
-
       <div class="top-actions">
-        <button id="btn-refresh" class="icon-btn" type="button" title="Refresh" aria-label="Refresh">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>
+        <button id="btn-refresh" class="icon-btn" type="button" aria-label="刷新" data-label="refresh">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M20 11a8 8 0 1 0-2.1 6.4M20 4v7h-7"/>
           </svg>
         </button>
-        <button id="btn-lang" class="pill-btn" type="button">EN</button>
+        <button id="btn-lang" class="icon-btn" type="button" aria-label="English">EN</button>
       </div>
     </header>
 
     <div id="toast" class="toast hidden" role="status"></div>
-
-    <!-- Dynamic OTA / Install / Migration Card (shared across both pages when needed) -->
     <section id="ota-card" class="card ota-card hidden">
       <div class="ota-row">
         <div class="ota-copy">
@@ -66,115 +51,103 @@
       </div>
     </section>
 
-    <!-- ======================================================================
-         PAGE 1 (Default): Boot Entry Selection
-         ====================================================================== -->
     <div id="page-boot" class="page-panel" role="tabpanel" aria-labelledby="tab-boot">
-      <!-- Compact Status Strip -->
       <section class="card status-card">
         <div id="top-loader" class="top-loader hidden" aria-hidden="true"><div class="top-loader-bar"></div></div>
-        <div class="status-main">
-          <span id="status-dot" class="dot warn"></span>
-          <span id="status-headline" class="status-title" data-i18n="reading">正在读取状态…</span>
-          <span id="status-sync-lbl" class="sync-lbl hidden" data-i18n="deepChecking">校验双槽位…</span>
-        </div>
-        <div class="chips" id="status-chips">
-          <span class="chip" id="chip-slot">-</span>
-          <span class="chip" id="chip-route">-</span>
-          <span class="chip" id="chip-count">-</span>
+        <div class="device-art" aria-hidden="true"><img src="pad.svg" alt=""></div>
+        <div class="status-body">
+          <div class="status-main" role="status">
+            <span id="status-dot" class="dot warn" aria-hidden="true"></span>
+            <h2 id="status-headline" data-i18n="reading">正在读取状态…</h2>
+          </div>
+          <p id="status-sync-lbl" class="sync-lbl hidden" data-i18n="deepChecking">正在校验双槽位…</p>
+          <dl class="stats" id="status-chips">
+            <div><dt data-i18n="savedRoute">已保存的启动项</dt><dd id="chip-route">–</dd></div>
+            <div><dt data-i18n="slotLabel">当前槽位</dt><dd id="chip-slot">–</dd></div>
+            <div><dt data-i18n="countLabel">系统条目</dt><dd id="chip-count">–</dd></div>
+          </dl>
         </div>
       </section>
 
-      <!-- Default Boot Mode / Entry Selector -->
-      <section class="card" id="sec-boot">
+      <section class="card detail" id="sec-boot">
         <div class="sec-head">
           <div>
-            <h2 data-i18n="bootTitle">默认启动条目</h2>
-            <p class="sec-sub" data-i18n="bootSub">选择下次开机的默认启动项</p>
+            <h2 id="boot-title" data-i18n="bootTitle">默认启动项</h2>
+            <p id="boot-sub" class="sec-sub" data-i18n="bootSub">选择下次开机进入的系统</p>
           </div>
-          <button id="btn-goto-entries" class="text-btn" type="button" data-i18n="gotoEntries">管理条目 ›</button>
+          <button id="btn-goto-entries" class="text-btn" type="button" data-i18n="gotoEntries">管理条目</button>
         </div>
-        <div id="mode-grid" class="mode-grid" role="radiogroup"></div>
+        <div id="mode-grid" class="mode-grid" role="radiogroup" aria-labelledby="boot-title"></div>
         <div id="boot-vol-hint" class="boot-hint hidden" role="note">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>
           </svg>
-          <span data-i18n="bootVolHint">开机logo出现后按任意音量键可进入多系统选单</span>
+          <span data-i18n="bootVolHint"></span>
         </div>
-        <label id="boot-usb-chg-row" class="boot-opt-row hidden" for="chk-usb-charger">
-          <div class="boot-opt-copy">
-            <strong data-i18n="usbChargerTitle">关机插电自动进入充电模式</strong>
-            <span id="usb-charger-desc" data-i18n="usbChargerDesc">其他系统关机或拔线关机后插电，直接进入原厂充电界面（长按电源键正常开机）</span>
-          </div>
-          <span class="pill-switch">
-            <input id="chk-usb-charger" type="checkbox">
-            <span class="pill-track" aria-hidden="true"></span>
-          </span>
-        </label>
-        <div class="action-bar" id="boot-action-bar">
+        <div class="action-bar hidden" id="boot-action-bar">
           <button id="btn-save" class="btn ghost" type="button" data-i18n="saveOnly">保存</button>
           <button id="btn-reboot" class="btn primary" type="button" data-i18n="saveReboot">保存并重启</button>
         </div>
       </section>
+      <label id="boot-usb-chg-row" class="card boot-opt-row hidden" for="chk-usb-charger">
+        <span class="boot-opt-copy">
+          <strong data-i18n="usbChargerTitle">关机插电充电</strong>
+          <span id="usb-charger-desc"></span>
+        </span>
+        <input id="chk-usb-charger" type="checkbox" role="switch">
+      </label>
     </div>
 
-    <!-- ======================================================================
-         PAGE 2: OS Entries, Capacity & BOOT Maintenance
-         ====================================================================== -->
     <div id="page-entries" class="page-panel hidden" role="tabpanel" aria-labelledby="tab-entries">
-      <!-- 96 MiB BOOT Capacity Overview Card -->
       <section class="card cap-card" id="sec-capacity">
         <div id="top-loader-entries" class="top-loader hidden" aria-hidden="true"><div class="top-loader-bar"></div></div>
-        <div class="cap-card-head">
-          <span class="cap-card-title" data-i18n="bootCapLbl">BOOT 分区空间 (96 MB)</span>
-          <div class="cap-chips">
-            <span class="chip" id="cap-slot">-</span>
-            <span class="chip" id="cap-count">-</span>
-          </div>
-        </div>
+        <h2 class="cap-card-title" data-i18n="bootCapLbl">BOOT 分区空间</h2>
         <div id="cap-wrap" class="cap-wrap hidden">
-          <div class="cap-head">
-            <span id="cap-text">-</span>
-            <span id="cap-pct">-</span>
+          <div class="cap-ring">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <circle cx="60" cy="60" r="54"/>
+              <circle cx="60" cy="60" r="54" id="cap-fill" class="cap-fill" pathLength="100"/>
+            </svg>
+            <strong id="cap-pct"></strong>
           </div>
-          <div class="cap-track"><div id="cap-fill" class="cap-fill" style="width:0%"></div></div>
+          <div class="cap-summary"><strong id="cap-free"></strong><p id="cap-text"></p></div>
         </div>
         <p id="cap-unwrapped-note" class="cap-note hidden"></p>
+        <dl class="stats">
+          <div><dt data-i18n="slotLabel">当前槽位</dt><dd id="cap-slot">–</dd></div>
+          <div><dt data-i18n="countLabel">系统条目</dt><dd id="cap-count">–</dd></div>
+        </dl>
       </section>
 
-      <!-- Unified OS Entries & UEFI Management -->
-      <section class="card" id="sec-entries">
+      <section class="card detail" id="sec-entries">
         <div class="sec-head">
           <div>
-            <h2 data-i18n="entriesTitle">系统条目与 UEFI 管理</h2>
-            <p class="sec-sub" id="entries-sub" data-i18n="entriesSub">增删条目、瞬时显示/隐藏、统一升级任意 UEFI / AuxOS</p>
+            <h2 data-i18n="entriesTitle">系统条目</h2>
+            <p class="sec-sub" id="entries-sub"></p>
           </div>
           <button id="btn-add-entry" class="btn soft sm" type="button" data-i18n="addEntryBtn">+ 新增</button>
         </div>
         <div id="entries-list" class="entries-list"></div>
       </section>
 
-      <!-- Minimal Restore Action (isolated on Management page) -->
       <section class="card danger-card hidden" id="sec-restore">
         <button id="btn-restore" class="danger-row" type="button">
-          <div>
+          <span>
             <strong data-i18n="restoreBtn">还原原厂 BOOT</strong>
             <span data-i18n="restoreDesc">恢复未修改的官方启动引导</span>
-          </div>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="9 18 15 12 9 6"/>
-          </svg>
+          </span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
         </button>
       </section>
     </div>
   </main>
 
   <!-- Add OS / UEFI Entry Modal -->
-  <div id="add-modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div id="add-modal" aria-labelledby="add-title" tabindex="-1" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-sheet">
       <div class="sheet-head">
-        <h3 data-i18n="addModalTitle">新增 OS / UEFI 条目</h3>
-        <button id="add-close" class="icon-btn sm" type="button" aria-label="Close">×</button>
+        <h3 id="add-title" data-i18n="addModalTitle">新增 OS / UEFI 条目</h3>
+        <button id="add-close" class="icon-btn sm" type="button" aria-label="关闭" data-label="close">×</button>
       </div>
 
       <div class="custom-block">
@@ -185,13 +158,13 @@
         <div id="add-staged" class="aux-staged hidden">
           <div class="staged-head">
             <strong id="add-staged-name"></strong>
-            <button id="add-staged-clear" class="clear-btn" type="button" aria-label="Clear">×</button>
+            <button id="add-staged-clear" class="clear-btn" type="button" aria-label="清除" data-label="clear">×</button>
           </div>
           <p id="add-staged-result" class="staged-result"></p>
           <div id="add-form" class="staged-controls hidden">
             <div class="form-row">
               <label class="form-lbl" for="inp-entry-name" data-i18n="entryNameLbl">卡片名称 (最多15字符)</label>
-              <input id="inp-entry-name" class="text-input" type="text" maxlength="15" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="UEFI SHELL">
+              <input id="inp-entry-name" aria-describedby="add-name-hint" class="text-input" type="text" maxlength="15" autocomplete="off" spellcheck="false" autocapitalize="characters" placeholder="UEFI SHELL">
               <span id="add-name-hint" class="form-hint" data-i18n="entryNameHint">仅支持 1~15 位英文、数字、空格及 - _ . +</span>
             </div>
             <div class="form-row">
@@ -220,11 +193,11 @@
   </div>
 
   <!-- Upgrade Existing Entry Modal -->
-  <div id="upgrade-modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div id="upgrade-modal" aria-labelledby="upg-title" tabindex="-1" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-sheet">
       <div class="sheet-head">
         <h3 id="upg-title">升级条目</h3>
-        <button id="upg-close" class="icon-btn sm" type="button" aria-label="Close">×</button>
+        <button id="upg-close" class="icon-btn sm" type="button" aria-label="关闭" data-label="close">×</button>
       </div>
       <p class="hint-sm" id="upg-hint"></p>
       <div id="upg-staged" class="aux-staged">
@@ -249,11 +222,11 @@
   </div>
 
   <!-- Interactive File Picker Modal -->
-  <div id="picker-modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div id="picker-modal" aria-labelledby="picker-title" tabindex="-1" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-sheet">
       <div class="sheet-head">
         <h3 id="picker-title" data-i18n="pickerTitle">选择 UEFI / 系统镜像</h3>
-        <button id="picker-close" class="icon-btn sm" type="button" aria-label="Close">×</button>
+        <button id="picker-close" class="icon-btn sm" type="button" aria-label="关闭" data-label="close">×</button>
       </div>
       <div class="quick-paths">
         <button class="qchip" type="button" data-dir="/sdcard/Download" data-i18n="dirDownload">Download</button>
@@ -266,7 +239,7 @@
   </div>
 
   <!-- Live Progress & Log Modal for all BOOT operations -->
-  <div id="progress-modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div id="progress-modal" aria-labelledby="prog-title" tabindex="-1" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box progress-box">
       <div class="prog-head">
         <div class="prog-title-wrap">
@@ -276,14 +249,14 @@
         <span id="prog-pct" class="prog-pct">0%</span>
       </div>
       <div class="prog-track"><div id="prog-bar" class="prog-bar"></div></div>
-      <p id="prog-step" class="prog-step">正在初始化…</p>
+      <p id="prog-step" role="status" class="prog-step">正在初始化…</p>
       <div id="prog-log" class="prog-log" role="log" aria-live="polite"></div>
       <button id="prog-close" class="btn primary full" type="button" disabled>处理中，请勿断电…</button>
     </div>
   </div>
 
   <!-- Confirmation Dialog -->
-  <div id="confirm-modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div id="confirm-modal" aria-labelledby="modal-title" tabindex="-1" class="modal hidden" role="dialog" aria-modal="true">
     <div class="modal-box">
       <h3 id="modal-title"></h3>
       <p id="modal-body"></p>

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) | **English**
 
-[![CI & Release](https://github.com/SKI-NIGHT/piano-multiboot/actions/workflows/ci-release.yml/badge.svg)](https://github.com/SKI-NIGHT/piano-multiboot/actions/workflows/ci-release.yml)
+[![CI & Release](https://github.com/jcs233/piano-multiboot/actions/workflows/ci-release.yml/badge.svg)](https://github.com/jcs233/piano-multiboot/actions/workflows/ci-release.yml)
 [![Device](https://img.shields.io/badge/Device-Xiaomi%20Pad%208%20Pro%20(piano)-38bdf8.svg)](docs/ARCHITECTURE.md)
 [![SoC](https://img.shields.io/badge/SoC-Snapdragon%208%20Elite%20(SM8750)-f59e0b.svg)](docs/ARCHITECTURE.md)
 [![Protocol](https://img.shields.io/badge/Protocol-PIANO--MULTIv2%20%2B%20PIANO--UEFIv1-10b981.svg)](docs/ARCHITECTURE.md)
@@ -11,6 +11,18 @@
 Unified **Pre-UEFI Multi-Boot Chain**, **Android WebUI Module**, and **Pure-Python PC Offline Image Manager** for **Xiaomi Pad 8 Pro (`piano` / Qualcomm SM8750)**.
 
 Built around a non-destructive **Combined BOOT** architecture, Piano MultiBoot hosts **1 to 6 OS / UEFI entries** (fixed Entry 0 = stock Android GKI + up to 5 dynamic Windows / Linux / macOS / custom UEFI payloads) inside the standard 96 MiB `boot` partition — **without erasing stock `dtbo`, without breaking stock HyperOS or Recovery**, and with **byte-exact lossless stock BOOT restoration** at any time.
+
+## Interface preview
+
+This fork of [SKI-NIGHT/piano-multiboot](https://github.com/SKI-NIGHT/piano-multiboot) takes visual cues from [Miuix](https://github.com/compose-miuix-ui/miuix). The WebUI follows the system theme and uses local HTML, CSS, JavaScript and SVG. The Pre-UEFI chooser draws directly into the framebuffer in C. Both interfaces work offline.
+
+| Boot settings | Pre-UEFI chooser |
+| --- | --- |
+| ![Boot settings](docs/screenshots/web-boot.png) | ![Boot menu](docs/screenshots/selector.png) |
+
+[Dark entry manager](docs/screenshots/web-entries.png) · [Narrow layout](docs/screenshots/web-mobile.png) · The WebUI previews use simulated data. The chooser preview comes from the host framebuffer renderer.
+
+The status card shows the saved default. Selecting a different option marks it as unsaved. **Save & Reboot** shows the target for confirmation. In the boot menu, use the volume keys to select, tap Power to start, or press both volume keys to pause or resume. With a keyboard, use arrows or number keys to select, `Enter` to start and `Esc` to pause or resume.
 
 > [!IMPORTANT]
 > **Attribution & Special Thanks — Project SunUEFI**
@@ -22,7 +34,7 @@ Built around a non-destructive **Combined BOOT** architecture, Piano MultiBoot h
 
 ```mermaid
 flowchart LR
-    ABL["Xiaomi XBL / ABL"] --> SEL["Pre-UEFI Selector<br/>PIANO-MULTIv2 · 60fps Dark Dock<br/>Vol Keys / Pogo Keyboard 1..6"]
+    ABL["Xiaomi XBL / ABL"] --> SEL["Pre-UEFI Selector<br/>PIANO-MULTIv2 · 60fps · Piano UI<br/>Vol Keys / Pogo Keyboard 1..6"]
     SEL -->|"Entry 0 (5s default)"| AND["Stock Android GKI<br/>Untouched HyperOS"]
     SEL -->|"KIND=AUXOS"| WIN["AuxiliaryOS<br/>fast-EFI v3 + TZC5<br/>Windows 11 ARM64"]
     SEL -->|"KIND=UEFI_SUNUEFI"| LIN["SunUEFI (EDK2)<br/>SimpleInit APPv1<br/>Linux"]
@@ -35,7 +47,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full binary specifications.
 
 ## Key Features
 
-- **Bare-Metal 60fps Pre-UEFI Chooser (`selector/`)**: Position-independent, zero-relocation (`< 128 KiB`) AArch64 chooser on the 3200×2136 framebuffer with 2–6 card Dark Dock UI, volume keys, and **Nanosic WN8030 magnetic keyboard** support. Press any volume key after the boot logo appears to force the multi-boot menu and reveal all entries.
+- **Bare-Metal 60fps Pre-UEFI Chooser (`selector/`)**: Position-independent, zero-relocation (`< 128 KiB`) AArch64 chooser on the 3200×2136 framebuffer with a responsive layout for 1–6 visible cards, volume keys, and **Nanosic WN8030 magnetic keyboard** support. Press any volume key after the boot logo appears to force the multi-boot menu and reveal all entries.
 - **4 Unified Import Formats (`PIANO-UEFIv1`)**: Self-verifying 256-byte header + SHA-256 + embedded Pogo firmware verification:
   1. Native `.uefi` packages;
   2. Official SunUEFI images (96 MiB `SUNUEFI-SPLITv1` combined `boot.img` or standalone `SunUEFI-UEFI-Fastboot.img`);
@@ -53,7 +65,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full binary specifications.
 
 ### Option A: Android Module (KernelSU / SukiSU / Magisk)
 
-Download assets from [Releases](https://github.com/SKI-NIGHT/piano-multiboot/releases):
+Use [build artifacts from this fork](https://github.com/jcs233/piano-multiboot/actions) or build from source. Upstream releases with the same version number do not include these UI changes.
 
 | Asset | Contents |
 | --- | --- |
@@ -67,7 +79,7 @@ Download assets from [Releases](https://github.com/SKI-NIGHT/piano-multiboot/rel
 2. Reboot Android once and open the **WebUI**:
    - **Fresh install**: switch to **Entries**, tap `+ Add` to import images, then tap **Install Now**;
    - **Upgrade from official SunUEFI**: on `SUNUEFI-SPLITv1` (with `SUNUEFI-RSTRv1`), tap **Upgrade Now** directly — the embedded `LINUX` entry is preserved automatically;
-   - **Daily use**: switch the default boot target, toggle **Auto Off-Mode Charging on Plug-In** (enabled when `selector.bin` matches the module), or pre-patch the inactive A/B slot before OTA updates;
+   - **Daily use**: switch the default boot target, toggle **Charge while powered off** (enabled when `selector.bin` matches the module), or pre-patch the inactive A/B slot before OTA updates;
    - **Restore stock**: tap **Restore Stock BOOT** on the Entries page or uninstall the module.
 
 > [!NOTE]
@@ -97,7 +109,7 @@ python3 tools/piano_multiboot_offline.py restore -i boot_mb.img -o boot_restored
 
 ### AuxiliaryOS Windows Direct Boot
 
-- Configure automatic Windows startup and menu countdown (`0` = skip menu, `1–60` s countdown; requires a unique Windows Boot Manager) during import/upgrade or via the `⚙` button in WebUI.
+- Configure automatic Windows startup and menu countdown (`0` = skip menu, `1–60` s countdown; requires a unique Windows Boot Manager) during import/upgrade or via the sliders button in WebUI.
 - Or edit an existing BOOT image offline without re-importing:
 
 ```bash
@@ -112,9 +124,11 @@ python3 tools/piano_multiboot_offline.py windows-direct -i boot_mb.img -o boot_d
 
 ```bash
 # Dependencies: clang/lld/llvm-objcopy + libfdt (selector), aarch64-linux-gnu-gcc + gcc (CLI), python3 >= 3.8, zip, node (run_tests.sh)
-bash build_all.sh          # Build selector + CLI + pogo_fw.lz4 + release artifacts into build/release-dist/
+PIANO_GITHUB_REPO=jcs233/piano-multiboot bash build_all.sh  # Build selector + CLI + pogo_fw.lz4 + release artifacts into build/release-dist/
 bash tests/run_tests.sh    # 12-stage self-contained verification (optional PIANO_REAL_IMAGES_DIR for real-image parity)
 ```
+
+Run the suite as an unprivileged user so the read-only directory test can exercise its fallback. To test the WebUI with Playwright and Chromium installed, run `node tests/test_webui.cjs`. Set `PIANO_SCREENSHOTS=build/screens` to save previews or `CHROMIUM_PATH` to select a browser executable.
 
 **Repository layout**: `selector/` (bare-metal Pre-UEFI chooser), `android-tools/` (static ARM64/host C CLI), `aux-fastefi/` (AuxiliaryOS fast-EFI v3 & TZC5 patches), `module/` (Android module scripts & WebUI), `tools/` (Python offline CLI & packaging scripts), `tests/` (self-contained verification suite), `vendor/sunuefi/` (third-party firmware notice).
 

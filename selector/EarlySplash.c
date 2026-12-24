@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: BSD-2-Clause-Patent
-// Dynamic 2/3/4-card Dark Horizontal Dock pre-UEFI OS chooser
-// (ANDROID / LINUX / MACOS / WINDOWS) on inherited Piano 3200x2136 framebuffer
+// 1..6 system cards on the inherited Piano 3200x2136 framebuffer
 // with EL1 1:1 MMU + WBWA sprite cache + Normal-NC 64-byte burst dirty-rect
 // blitting + 60fps Ease-Out animations + Nanosic WN8030 magnetic keyboard.
 #include "BootSelect.h"
@@ -44,13 +43,21 @@ static uint8_t  gHostMask[224 * 224];
 
 #define MAX_CARDS  PIANO_MAX_ENTRIES
 #define MASK_MAX   224
-#define CARD_LIFT  36
+#define CARD_LIFT  24
 #define CARD_EXH   24
-#define SPR_PAD    38
+#define SPR_PAD    16  /* Two sprite margins must fit even in the six-card gap. */
+#define UI_BG_TOP  0x111621U
+#define UI_BG_BOT  0x070709U
+#define UI_PRIMARY 0x3482FFU
+#define UI_TEXT    0xF6F7FAU
+#define UI_MUTED   0xACAFBAU
+#define UI_TRACK   0x303239U
+#define UI_PAUSED  0xFFB443U
 #define BOOT_TIMEOUT_SEC 5U
 
 typedef struct {
   uint32_t EntryIdx;
+  uint32_t Kind;
   uint32_t IconKind;
   uint32_t AccentRgb;
   char     Name[16];
@@ -70,22 +77,14 @@ typedef struct {
   int32_t      IconY;
   int32_t      TitleY;
   int32_t      TitleH;
-  int32_t      BadgeCompact;
 } UI_LAYOUT;
 
 /* Non-zero initialized in .data so ELF has zero .bss and zero GOT/relocations */
 static UI_LAYOUT gLayout = {
-  2U,
-  {
-    { 0U, PIANO_ICON_ANDROID, 0x3DDC84U, "ANDROID" },
-    { 1U, PIANO_ICON_WINDOWS, 0x38BDF8U, "WINDOWS" },
-    { 0U, PIANO_ICON_UEFI,    0xA855F7U, "UEFI"    },
-    { 0U, PIANO_ICON_UEFI,    0xA855F7U, "UEFI"    },
-    { 0U, PIANO_ICON_UEFI,    0xA855F7U, "UEFI"    },
-    { 0U, PIANO_ICON_UEFI,    0xA855F7U, "UEFI"    }
-  },
-  860, 840, 120, 680, 636, 936, 940,
-  216, 206, 520, 56, 0
+  .CardCount = 1U,
+  .Cards = { { 0U, PIANO_ENTRY_KIND_ANDROID, PIANO_ICON_ANDROID, 0x3DDC84U, "ANDROID" } },
+  .CardW = 816, .CardH = 780, .CardGap = 80, .CardX0 = 1192, .CardYIdl = 668,
+  .SprW = 848, .SprH = 836, .IconBox = 220, .IconY = 176, .TitleY = 480, .TitleH = 52
 };
 
 #define CARD_COUNT    (gLayout.CardCount)
@@ -100,7 +99,6 @@ static UI_LAYOUT gLayout = {
 #define ICON_Y        (gLayout.IconY)
 #define TITLE_Y       (gLayout.TitleY)
 #define TITLE_H       (gLayout.TitleH)
-#define BADGE_COMPACT (gLayout.BadgeCompact)
 
 static void CopyCardName(char Dst[16], const char *Src) {
   unsigned Len = 0U;
@@ -136,45 +134,35 @@ static void ConfigureLayoutFromMeta(const PIANO_MULTI_META *Meta, uint32_t Hidde
     }
     UI_CARD_ITEM *C = &gLayout.Cards[N++];
     C->EntryIdx  = I;
+    C->Kind      = E->Kind;
     C->IconKind  = E->IconKind;
     C->AccentRgb = (E->AccentRgb & 0xFFFFFFU) ? (E->AccentRgb & 0xFFFFFFU) : 0x38BDF8U;
     CopyCardName(C->Name, E->Name);
   }
   if (N == 0U) {
     gLayout.Cards[0].EntryIdx = 0U;
+    gLayout.Cards[0].Kind = PIANO_ENTRY_KIND_ANDROID;
     gLayout.Cards[0].IconKind = PIANO_ICON_ANDROID;
     gLayout.Cards[0].AccentRgb = 0x3DDC84U;
     CopyCardName(gLayout.Cards[0].Name, "ANDROID");
     N = 1U;
   }
   gLayout.CardCount = N;
-  if (N <= 2U) {
-    gLayout.CardW = 860; gLayout.CardH = 840; gLayout.CardGap = 120;
-    gLayout.CardX0 = (N == 1U) ? ((int32_t)FRAME_WIDTH - 860) / 2 : 680;
-    gLayout.CardYIdl = 636;
-    gLayout.IconBox = 216; gLayout.IconY = 206; gLayout.TitleY = 520; gLayout.TitleH = 56;
-    gLayout.BadgeCompact = 0;
-  } else if (N == 3U) {
-    gLayout.CardW = 760; gLayout.CardH = 830; gLayout.CardGap = 90;
-    gLayout.CardX0 = 370; gLayout.CardYIdl = 642;
-    gLayout.IconBox = 216; gLayout.IconY = 206; gLayout.TitleY = 520; gLayout.TitleH = 56;
-    gLayout.BadgeCompact = 0;
-  } else if (N == 4U) {
-    gLayout.CardW = 652; gLayout.CardH = 820; gLayout.CardGap = 64;
-    gLayout.CardX0 = 200; gLayout.CardYIdl = 648;
-    gLayout.IconBox = 216; gLayout.IconY = 206; gLayout.TitleY = 520; gLayout.TitleH = 56;
-    gLayout.BadgeCompact = 0;
-  } else if (N == 5U) {
-    gLayout.CardW = 528; gLayout.CardH = 760; gLayout.CardGap = 48;
-    gLayout.CardX0 = 184; gLayout.CardYIdl = 678;
-    gLayout.IconBox = 196; gLayout.IconY = 186; gLayout.TitleY = 480; gLayout.TitleH = 44;
-    gLayout.BadgeCompact = 1;
-  } else {
-    gLayout.CardW = 444; gLayout.CardH = 720; gLayout.CardGap = 36;
-    gLayout.CardX0 = 178; gLayout.CardYIdl = 698;
-    gLayout.IconBox = 176; gLayout.IconY = 172; gLayout.TitleY = 444; gLayout.TitleH = 36;
-    gLayout.BadgeCompact = 2;
-  }
+  /* Keep every visible group centered, including after filtering hidden entries. */
+  static const struct { int16_t Width, Height, Gap, Icon, Title; } Sizes[MAX_CARDS] = {
+    { 816, 780, 80, 220, 52 }, { 816, 780, 80, 220, 52 },
+    { 736, 780, 64, 220, 52 }, { 632, 760, 56, 212, 48 },
+    { 516, 710, 48, 198, 42 }, { 432, 680, 40, 186, 36 }
+  };
+  gLayout.CardW   = Sizes[N - 1U].Width;
+  gLayout.CardH   = Sizes[N - 1U].Height;
+  gLayout.CardGap = Sizes[N - 1U].Gap;
+  gLayout.IconBox = Sizes[N - 1U].Icon;
+  gLayout.TitleH  = Sizes[N - 1U].Title;
+  gLayout.CardX0 = ((int32_t)FRAME_WIDTH - (int32_t)N * (CARD_W + CARD_GAP) + CARD_GAP) / 2;
+  gLayout.CardYIdl = 1058 - CARD_H / 2;
+  gLayout.IconY = CARD_H * 37 / 100 - ICON_BOX / 2;
+  gLayout.TitleY = CARD_H * 62 / 100;
   gLayout.SprW = gLayout.CardW + SPR_PAD * 2;
   gLayout.SprH = gLayout.CardH + CARD_EXH + SPR_PAD * 2;
 }
@@ -497,7 +485,7 @@ static void RenderGlyphMask(char Ch, int32_t Mw, int32_t Mh, int32_t PadQ4, int3
     case 'R':
       GLINE(10,0, 10,100); GLINE(10,0, 42,0); GLINE(10,52, 42,52);
       GARC(42,26, 26,26, 24,40); GLINE(42,52, 68,100); break;
-    case 'S': GARC(38,25, 29,25, 30,10); GARC(38,75, 29,25, 26,46); break;
+    case 'S': GARC(38,25, 29,25, 30,10); GLINE(27,48, 49,52); GARC(38,75, 29,25, 26,46); break;
     case 'T': GLINE(4,0, 64,0); GLINE(34,0, 34,100); break;
     case 'U': GLINE(10,0, 10,66); GLINE(66,0, 66,66); GARC(38,66, 28,34, 0,16); break;
     case 'V': GLINE(6,0, 38,100); GLINE(38,100, 70,0); break;
@@ -510,7 +498,7 @@ static void RenderGlyphMask(char Ch, int32_t Mw, int32_t Mh, int32_t PadQ4, int3
     case '2': GARC(38,27, 28,27, 17,34); GLINE(63,40, 10,100); GLINE(10,100, 68,100); break;
     case '3': GARC(36,24, 27,24, 19,40); GARC(36,74, 29,26, 24,45); break;
     case '4': GLINE(52,100, 52,0); GLINE(52,0, 8,68); GLINE(8,68, 68,68); break;
-    case '5': GLINE(62,0, 14,0); GLINE(14,0, 12,46); GARC(37,70, 29,30, 21,44); break;
+    case '5': GLINE(62,0, 14,0); GLINE(14,0, 12,46); GLINE(12,46, 21,45); GARC(37,70, 29,30, 21,44); break;
     case '6': GARC(38,34, 29,34, 29,16); GLINE(9,34, 9,68); GARC(38,68, 29,32, 0,32); break;
     case '7': GLINE(10,0, 66,0); GLINE(66,0, 28,100); break;
     case '8': GARC(38,24, 24,24, 0,32); GARC(38,74, 28,26, 0,32); break;
@@ -577,26 +565,14 @@ static void DrawTextCentered(const UI_CANVAS *Cv, const char *Str, int32_t Cx, i
 #define TRACK_WIDE         18
 
 /* ============================================================================
- * Vector Icons (SunUEFI 6-Spoke Emblem + 4 OS Icons)
+ * Piano mark and system icons. The mark matches the module's three keys.
  * ============================================================================ */
-static void DrawSunUefiMarkAlpha(const UI_CANVAS *Cv, int32_t Cx, int32_t Cy, uint32_t Alpha) {
-  if (Alpha == 0U) return;
-  /* SunUEFI / TianoCore 6-spoke emblem inside sleek dark glass badge */
-  DrawRoundedRect(Cv, Cx - 38, Cy - 38, 76, 76, 20,
-                  0x1D283DU, 0x121A2BU, Alpha,
-                  2, 0x3A4A68U, 0x24314AU, Alpha, 0, 0, 0);
-  const int32_t Sz = 72;
-  const int32_t C = Sz / 2;
-  MaskClear(Sz, Sz);
-  /* 6 spokes at 0, 60, 120, 180, 240, 300 deg (vertical first, matching ProductSplash) */
-  static const int16_t Dx6[6] = { 0,  866,  866,    0, -866, -866 };
-  static const int16_t Dy6[6] = { -1000, -500, 500, 1000, 500, -500 };
-  for (unsigned I = 0; I < 6U; ++I) {
-    int32_t Ex = C * 16 + (Dx6[I] * 22 * 16) / 1000;
-    int32_t Ey = C * 16 + (Dy6[I] * 22 * 16) / 1000;
-    MaskCapsuleQ4(Sz, Sz, C * 16, C * 16, Ex, Ey, 48); /* 3 px radius */
-  }
-  MaskBlit(Cv, Cx - C, Cy - C, Sz, Sz, 0xFF8A2AU, 0xEA580CU, Alpha);
+static void DrawPianoMark(const UI_CANVAS *Cv, int32_t Cx, int32_t Cy, uint32_t Alpha) {
+  DrawRoundedRect(Cv, Cx - 40, Cy - 40, 80, 80, 25, 0x58ACFFU, 0x2064FCU, Alpha,
+                  0, 0, 0, 0, 0, 0, 0);
+  DrawPill(Cv, Cx - 24, Cy - 17, 12, 40, 6, 0xFFFFFFU, Alpha, 0, 0, 0);
+  DrawPill(Cv, Cx - 6, Cy - 23, 12, 36, 6, 0xDEEDFFU, Alpha, 0, 0, 0);
+  DrawPill(Cv, Cx + 12, Cy - 17, 12, 26, 6, 0xBFD9FFU, Alpha, 0, 0, 0);
 }
 
 static void DrawIconAndroid(const UI_CANVAS *Cv, int32_t Cx, int32_t Cy, uint32_t Accent, uint32_t CutoutBg) {
@@ -647,18 +623,12 @@ static void DrawIconMacos(const UI_CANVAS *Cv, int32_t Cx, int32_t Cy, uint32_t 
   MaskBlit(Cv, Cx - C, Cy - C, Sz, Sz, 0xF8FAFCU, Accent, 255U);
 }
 
-static void DrawIconWindows(const UI_CANVAS *Cv, int32_t Cx, int32_t Cy, uint32_t Accent) {
-  const int32_t Tile = 56, Gap = 12, R = 8;
-  int32_t X0 = Cx - Tile - Gap / 2, X1 = Cx + Gap / 2;
-  int32_t Y0 = Cy - Tile - Gap / 2, Y1 = Cy + Gap / 2;
-  uint32_t Ctl = LerpRgb(Accent, 0xFFFFFFU, 85);
-  uint32_t Ctr = LerpRgb(Accent, 0xFFFFFFU, 45);
-  uint32_t Cbl = Accent;
-  uint32_t Cbr = LerpRgb(Accent, 0x0369A1U, 90);
-  DrawRoundedRect(Cv, X0, Y0, Tile, Tile, R, Ctl, Ctr, 255U, 0, 0, 0, 0, 0, 0, 0);
-  DrawRoundedRect(Cv, X1, Y0, Tile, Tile, R, Ctr, Cbl, 255U, 0, 0, 0, 0, 0, 0, 0);
-  DrawRoundedRect(Cv, X0, Y1, Tile, Tile, R, Ctr, Cbl, 255U, 0, 0, 0, 0, 0, 0, 0);
-  DrawRoundedRect(Cv, X1, Y1, Tile, Tile, R, Cbl, Cbr, 255U, 0, 0, 0, 0, 0, 0, 0);
+static void DrawIconWindows(const UI_CANVAS *Cv, int32_t Cx, int32_t Cy, uint32_t Color) {
+  for (int32_t Y = -60; Y < 60; Y += 65) {
+    for (int32_t X = -60; X < 60; X += 65) {
+      DrawPill(Cv, Cx + X, Cy + Y, 55, 55, 4, Color, 255U, 0, 0, 0);
+    }
+  }
 }
 
 static void DrawIconUefi(const UI_CANVAS *Cv, int32_t Cx, int32_t Cy, uint32_t Accent, uint32_t InnerBg) {
@@ -700,7 +670,7 @@ static unsigned SlotToEntryIdx(unsigned Slot) {
   return (Slot < CARD_COUNT) ? gLayout.Cards[Slot].EntryIdx : 0U;
 }
 static const char kSlotKeyNums[MAX_CARDS][2] = { "1", "2", "3", "4", "5", "6" };
-static const char kKeyRangeLabels[7][4] = { "1-2", "1-2", "1-2", "1-3", "1-4", "1-5", "1-6" };
+static const char kKeyRangeLabels[7][4] = { "1", "1", "1-2", "1-3", "1-4", "1-5", "1-6" };
 
 static const char *SlotLabel(unsigned Slot) {
   return gLayout.Cards[Slot < CARD_COUNT ? Slot : 0U].Name;
@@ -711,8 +681,12 @@ static const char *SlotKeyNum(unsigned Slot) {
 static uint32_t SlotAccent(unsigned Slot) {
   return gLayout.Cards[Slot < CARD_COUNT ? Slot : 0U].AccentRgb;
 }
-static uint32_t SlotIconKind(unsigned Slot) {
-  return gLayout.Cards[Slot < CARD_COUNT ? Slot : 0U].IconKind;
+static const char *SlotKindLabel(unsigned Slot) {
+  uint32_t Kind = gLayout.Cards[Slot].Kind;
+  if (Kind == PIANO_ENTRY_KIND_ANDROID) return "STOCK GKI";
+  if (Kind == PIANO_ENTRY_KIND_AUXOS) return "AUXILIARYOS";
+  if (Kind == PIANO_ENTRY_KIND_UEFI_SUNUEFI) return "SUNUEFI";
+  return "UEFI IMAGE";
 }
 
 /* ============================================================================
@@ -722,87 +696,65 @@ static inline uint32_t *CardSpritePtr(unsigned Slot, int Active) {
   return GET_SPRITES() + ((size_t)(Slot * 2U + (Active ? 1U : 0U)) * (size_t)SPR_W * (size_t)SPR_H);
 }
 
+static void DrawCardIcon(const UI_CANVAS *Cv, unsigned Slot, int32_t Cx, int32_t Cy) {
+  uint32_t Icon = gLayout.Cards[Slot].IconKind;
+  uint32_t Accent = SlotAccent(Slot);
+  /* Keep user accents. Darken their base so the white glyph stays visible. */
+  uint32_t Top = LerpRgb(Accent, 0xFFFFFFU, 28);
+  uint32_t Bot = LerpRgb(Accent, 0x071737U, 76);
+  if (Icon == PIANO_ICON_WINDOWS && Accent == 0x38BDF8U) Bot = 0x1270FBU;
+  if (Icon == PIANO_ICON_LINUX && Accent == 0xF59E0BU) Bot = 0xF37C08U;
+  if (Icon == PIANO_ICON_ANDROID && Accent == 0x3DDC84U) Bot = 0x03AC68U;
+  int32_t Half = ICON_BOX / 2;
+  DrawRoundedRect(Cv, Cx - Half, Cy - Half, ICON_BOX, ICON_BOX, ICON_BOX * 31 / 100,
+                  Top, Bot, 255U, 0, 0, 0, 0, 0, 0, 0);
+  uint32_t Bg = LerpRgb(Top, Bot, 128);
+  if (Icon == PIANO_ICON_ANDROID)      DrawIconAndroid(Cv, Cx, Cy + 10, 0xFFFFFFU, Bg);
+  else if (Icon == PIANO_ICON_LINUX)   DrawIconLinux(Cv, Cx, Cy, 0xFFFFFFU, Bg);
+  else if (Icon == PIANO_ICON_MACOS)   DrawIconMacos(Cv, Cx, Cy, 0xFFFFFFU);
+  else if (Icon == PIANO_ICON_WINDOWS) DrawIconWindows(Cv, Cx, Cy, 0xFFFFFFU);
+  else                                 DrawIconUefi(Cv, Cx, Cy, 0xFFFFFFU, Bg);
+}
+
 static void BakeCardSprite(unsigned Slot, int Active) {
   uint32_t *Buf = CardSpritePtr(Slot, Active);
   for (size_t I = 0; I < (size_t)SPR_W * (size_t)SPR_H; ++I) Buf[I] = 0U;
-
   UI_CANVAS Cv = { Buf, SPR_W, SPR_W, SPR_H, 1 };
-  uint32_t Accent = SlotAccent(Slot);
-  int32_t CardH = Active ? (CARD_H + CARD_EXH) : CARD_H;
+  int32_t CardH = Active ? CARD_H + CARD_EXH : CARD_H;
   int32_t Cx = SPR_PAD + CARD_W / 2;
+  int32_t Offset = SPR_PAD + (CardH - CARD_H) / 2;
+  DrawRoundedRect(&Cv, SPR_PAD, SPR_PAD, CARD_W, CardH, CARD_COUNT >= 5U ? 58 : 72,
+                  Active ? 0x19345DU : 0x24262CU, Active ? 0x112340U : 0x1B1C21U, 255U,
+                  Active ? 7 : 0, 0x67ABFFU, UI_PRIMARY, 255U, 0, 0, 0);
 
-  uint32_t FillTop = Active ? LerpRgb(0x162135U, Accent, 30) : 0x131B2CU;
-  uint32_t FillBot = Active ? LerpRgb(0x101829U, Accent, 14) : 0x0E1524U;
-  uint32_t BrdTop  = Active ? LerpRgb(Accent, 0xFFFFFFU, 55) : 0x26344DU;
-  uint32_t BrdBot  = Active ? LerpRgb(Accent, 0x0F172AU, 70) : 0x1A2438U;
-
-  DrawRoundedRect(&Cv, SPR_PAD, SPR_PAD, CARD_W, CardH, BADGE_COMPACT >= 2 ? 36 : 44,
-                  FillTop, FillBot, 255U,
-                  Active ? 4 : 2, BrdTop, BrdBot, 255U,
-                  Active ? 36 : 0, Accent, Active ? 82U : 0U);
-
-  /* Top-left shortcut badge ('1'..'6') */
-  uint32_t KeyFill = Active ? LerpRgb(0x142034U, Accent, 48) : 0x192338U;
-  uint32_t KeyBrd  = Active ? Accent : 0x2B3A57U;
-  uint32_t KeyTxt  = Active ? 0xF8FAFCU : 0x94A3B8U;
-  int32_t KeyPad = BADGE_COMPACT >= 2 ? 32 : 44;
-  int32_t KeySz  = BADGE_COMPACT >= 2 ? 48 : 56;
-  DrawPill(&Cv, SPR_PAD + KeyPad, SPR_PAD + KeyPad, KeySz, KeySz, 14, KeyFill, 255U, 2, KeyBrd, 255U);
-  DrawTextCentered(&Cv, SlotKeyNum(Slot), SPR_PAD + KeyPad + KeySz / 2,
-                   SPR_PAD + KeyPad + (KeySz - 22) / 2, 22, STROKE_SEMIBOLD(22), 0, KeyTxt, 255U);
-
-  /* Top-right SELECTED/ACTIVE badge on active card */
+  /* Shortcut numbers follow visible order, not the physical BOOT entry IDs. */
+  int32_t KeyPad = CARD_COUNT >= 5U ? 36 : 46;
+  int32_t KeyY = SPR_PAD + KeyPad;
+  DrawPill(&Cv, SPR_PAD + KeyPad, KeyY, 64, 64, 21,
+           Active ? 0x2D5084U : 0x36383FU, 255U, 0, 0, 0);
+  DrawTextCentered(&Cv, SlotKeyNum(Slot), SPR_PAD + KeyPad + 32, KeyY + 19,
+                   26, STROKE_MEDIUM(26), 0, UI_TEXT, 255U);
   if (Active) {
-    uint32_t BadgeFill = LerpRgb(0x0F172AU, Accent, 42);
-    if (BADGE_COMPACT >= 2) {
-      DrawPill(&Cv, SPR_PAD + CARD_W - 156, SPR_PAD + 35, 124, 42, 21, BadgeFill, 255U, 2, Accent, 195U);
-      DrawTextCentered(&Cv, "ACTIVE", SPR_PAD + CARD_W - 94, SPR_PAD + 48, 16, STROKE_MEDIUM(16), TRACK_NORMAL,
-                       LerpRgb(Accent, 0xFFFFFFU, 130), 255U);
-    } else if (BADGE_COMPACT == 1) {
-      DrawPill(&Cv, SPR_PAD + CARD_W - 196, SPR_PAD + 48, 156, 44, 22, BadgeFill, 255U, 2, Accent, 195U);
-      DrawTextCentered(&Cv, "SELECTED", SPR_PAD + CARD_W - 118, SPR_PAD + 61, 17, STROKE_MEDIUM(17), TRACK_NORMAL,
-                       LerpRgb(Accent, 0xFFFFFFU, 130), 255U);
-    } else {
-      DrawPill(&Cv, SPR_PAD + CARD_W - 216, SPR_PAD + 48, 172, 48, 24, BadgeFill, 255U, 2, Accent, 195U);
-      DrawTextCentered(&Cv, "SELECTED", SPR_PAD + CARD_W - 130, SPR_PAD + 62, 19, STROKE_MEDIUM(19), TRACK_NORMAL,
-                       LerpRgb(Accent, 0xFFFFFFU, 130), 255U);
-    }
+    int32_t CheckX = SPR_PAD + CARD_W - KeyPad - 32;
+    DrawDisc(&Cv, CheckX, KeyY + 32, 32, UI_PRIMARY, 255U);
+    MaskClear(64, 64);
+    MaskCapsuleQ4(64, 64, 17 * 16, 32 * 16, 28 * 16, 43 * 16, 54);
+    MaskCapsuleQ4(64, 64, 28 * 16, 43 * 16, 48 * 16, 21 * 16, 54);
+    MaskBlit(&Cv, CheckX - 32, KeyY, 64, 64, 0xFFFFFFU, 0xFFFFFFU, 255U);
   }
-
-  /* Vertically centered Icon Squircle + OS Title */
-  int32_t IconBox = ICON_BOX;
-  int32_t IconX = Cx - IconBox / 2;
-  int32_t IconY = SPR_PAD + ICON_Y;
-  uint32_t SqTop = Active ? LerpRgb(0x1A263CU, Accent, 40) : 0x182236U;
-  uint32_t SqBot = Active ? LerpRgb(0x131D30U, Accent, 20) : 0x121A2BU;
-  uint32_t SqBrd = Active ? LerpRgb(Accent, 0xFFFFFFU, 30) : 0x25334CU;
-  DrawRoundedRect(&Cv, IconX, IconY, IconBox, IconBox, IconBox / 4,
-                  SqTop, SqBot, 255U, 2, SqBrd, SqBrd, 255U, 0, 0, 0);
-
-  int32_t Icx = Cx, Icy = IconY + IconBox / 2;
-  uint32_t IconCol = Active ? Accent : LerpRgb(Accent, 0x94A3B8U, 95);
-  uint32_t CutoutCol = LerpRgb(SqTop, SqBot, 128);
-  uint32_t Icon = SlotIconKind(Slot);
-  if (Icon == PIANO_ICON_ANDROID)      DrawIconAndroid(&Cv, Icx, Icy, IconCol, CutoutCol);
-  else if (Icon == PIANO_ICON_LINUX)   DrawIconLinux(&Cv, Icx, Icy, IconCol, CutoutCol);
-  else if (Icon == PIANO_ICON_MACOS)   DrawIconMacos(&Cv, Icx, Icy, IconCol);
-  else if (Icon == PIANO_ICON_WINDOWS) DrawIconWindows(&Cv, Icx, Icy, IconCol);
-  else                                 DrawIconUefi(&Cv, Icx, Icy, IconCol, CutoutCol);
-
-  /* Crisp OS Title with auto-fit so custom names never overflow narrow cards */
+  DrawCardIcon(&Cv, Slot, Cx, Offset + ICON_Y + ICON_BOX / 2);
   const char *Label = SlotLabel(Slot);
   int32_t FitH = TITLE_H;
-  int32_t MaxW = CARD_W - 64;
-  while (FitH > 22 && MeasureTextPx(Label, FitH, TRACK_NORMAL) > MaxW) FitH -= 4;
-  DrawTextCentered(&Cv, Label, Cx, SPR_PAD + TITLE_Y + (TITLE_H - FitH) / 2, FitH,
-                   STROKE_SEMIBOLD(FitH), TRACK_NORMAL,
-                   Active ? 0xFFFFFFU : 0xCBD5E1U, 255U);
+  while (FitH > 18 && MeasureTextPx(Label, FitH, TRACK_NORMAL) > CARD_W - 56) --FitH;
+  DrawTextCentered(&Cv, Label, Cx, Offset + TITLE_Y + (TITLE_H - FitH) / 2, FitH,
+                   STROKE_SEMIBOLD(FitH), TRACK_NORMAL, UI_TEXT, 255U);
+  int32_t SubH = CARD_COUNT >= 5U ? 21 : 24;
+  DrawTextCentered(&Cv, SlotKindLabel(Slot), Cx, Offset + TITLE_Y + TITLE_H + 42,
+                   SubH, STROKE_MEDIUM(SubH), TRACK_WIDE, Active ? 0xA6CEFFU : UI_MUTED, 255U);
+}
 
-  /* Bottom Accent Indicator Pill */
-  int32_t BarW = Active ? IMin(192, CARD_W - 140) : 64;
-  int32_t BarH = Active ? 8 : 5;
-  DrawPill(&Cv, Cx - BarW / 2, SPR_PAD + CardH - 56, BarW, BarH, BarH / 2,
-           Active ? Accent : 0x283652U, 255U, 0, 0, 0);
+static inline uint32_t BackgroundRow(uint32_t Y) {
+  return LerpRgb(UI_BG_TOP, UI_BG_BOT, (Y * 255U) / FRAME_HEIGHT);
 }
 
 static void FillBgGradientRect(uint32_t *Dst, int32_t X, int32_t Y, int32_t W, int32_t H) {
@@ -810,9 +762,8 @@ static void FillBgGradientRect(uint32_t *Dst, int32_t X, int32_t Y, int32_t W, i
   int32_t X1 = IMin((int32_t)FRAME_WIDTH, X + W);
   int32_t Y1 = IMin((int32_t)FRAME_HEIGHT, Y + H);
   if (X1 <= X0 || Y1 <= Y0) return;
-  const uint32_t BgTop = 0x080C15U, BgBot = 0x0F1729U;
   for (int32_t Py = Y0; Py < Y1; ++Py) {
-    uint32_t C = LerpRgb(BgTop, BgBot, ((uint32_t)Py * 255U) / FRAME_HEIGHT);
+    uint32_t C = BackgroundRow((uint32_t)Py);
     uint32_t *Row = Dst + (size_t)Py * FRAME_WIDTH;
     for (int32_t Px = X0; Px < X1; ++Px) Row[Px] = C;
   }
@@ -823,20 +774,17 @@ static void CopyBufRect(uint32_t *Dst, const uint32_t *Src, int32_t X, int32_t Y
 
 static void DrawHeaderRegionAlpha(uint32_t *Dst, uint32_t Alpha, int PushHw) {
   FillBgGradientRect(Dst, 180, 108, 820, 104);
-  FillBgGradientRect(Dst, 1040, 412, 1120, 64);
+  FillBgGradientRect(Dst, 1040, 380, 1120, 108);
   if (Alpha > 0U) {
     UI_CANVAS Cv = { Dst, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
-    DrawSunUefiMarkAlpha(&Cv, 238, 160, Alpha);
-    const char *Brand = (CARD_COUNT == 2U) ? "DUALBOOT" : "MULTIBOOT";
-    int32_t SubX = (CARD_COUNT == 2U) ? 648 : 692;
-    DrawTextAA(&Cv, Brand, 302, 134, 42, STROKE_SEMIBOLD(42), TRACK_NORMAL, 0xF8FAFCU, Alpha);
-    DrawTextAA(&Cv, "PIANO", SubX, 144, 26, STROKE_MEDIUM(26), TRACK_WIDE, 0x7C8EA8U, Alpha);
-    DrawTextCentered(&Cv, "SELECT OPERATING SYSTEM", (int32_t)FRAME_WIDTH / 2, 430,
-                     26, STROKE_MEDIUM(26), TRACK_WIDE, 0x7C8EA8U, Alpha);
+    DrawPianoMark(&Cv, 238, 160, Alpha);
+    DrawTextAA(&Cv, "PIANO MULTIBOOT", 312, 144, 32, STROKE_MEDIUM(32), TRACK_NORMAL, UI_TEXT, Alpha);
+    DrawTextCentered(&Cv, "CHOOSE A SYSTEM", (int32_t)FRAME_WIDTH / 2, 402,
+                     60, STROKE_MEDIUM(60), 10, UI_TEXT, Alpha);
   }
   if (PushHw) {
     CopyBufRect(GET_HW_FB(), Dst, 180, 108, 820, 104);
-    CopyBufRect(GET_HW_FB(), Dst, 1040, 412, 1120, 64);
+    CopyBufRect(GET_HW_FB(), Dst, 1040, 380, 1120, 108);
   }
 }
 
@@ -931,24 +879,15 @@ static void DrawStatusPillAlpha(int KbdState, uint32_t Alpha, int PushHw) {
   if (Alpha > 0U) {
     UI_CANVAS Cv = { Back, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
 
-    const char *PillText = (KbdState == PIANO_POGO_STATE_READY) ? "KEYBOARD READY"
-                         : (KbdState == PIANO_POGO_STATE_SYNC)  ? "KEYBOARD SYNC"
-                         : "VOL / PWR KEYS";
-    uint32_t DotCol = (KbdState == PIANO_POGO_STATE_READY) ? 0x34D399U
-                    : (KbdState == PIANO_POGO_STATE_SYNC)  ? 0xFBBF24U : 0x60A5FAU;
-    uint32_t FillCol = (KbdState == PIANO_POGO_STATE_READY) ? 0x0E2922U
-                     : (KbdState == PIANO_POGO_STATE_SYNC)  ? 0x261E10U : 0x141D2FU;
-    uint32_t BrdCol  = (KbdState == PIANO_POGO_STATE_READY) ? 0x1E5B49U
-                     : (KbdState == PIANO_POGO_STATE_SYNC)  ? 0x5E451BU : 0x26344EU;
-    uint32_t TxtCol  = (KbdState == PIANO_POGO_STATE_READY) ? 0x6EE7B7U
-                     : (KbdState == PIANO_POGO_STATE_SYNC)  ? 0xFDE68AU : 0xCBD5E1U;
-
-    int32_t Tw = MeasureTextPx(PillText, 22, TRACK_NORMAL);
-    int32_t Pw = Tw + 106;
-    int32_t Px = 3000 - Pw, Py = 128;
-    DrawPill(&Cv, Px, Py, Pw, 64, 32, FillCol, Alpha, 2, BrdCol, Alpha);
-    DrawDisc(&Cv, Px + 36, Py + 32, 9, DotCol, Alpha);
-    DrawTextAA(&Cv, PillText, Px + 64, Py + 21, 22, STROKE_MEDIUM(22), TRACK_NORMAL, TxtCol, Alpha);
+    const char *PillText = KbdState == PIANO_POGO_STATE_READY ? "KEYBOARD CONNECTED"
+                         : KbdState == PIANO_POGO_STATE_SYNC ? "CONNECTING KEYBOARD" : "VOLUME / POWER";
+    uint32_t DotCol = KbdState == PIANO_POGO_STATE_READY ? 0x4BDD94U
+                    : KbdState == PIANO_POGO_STATE_SYNC ? UI_PAUSED : 0x74ADFFU;
+    int32_t Pw = MeasureTextPx(PillText, 24, TRACK_NORMAL) + 108;
+    int32_t Px = 3000 - Pw;
+    DrawPill(&Cv, Px, 124, Pw, 72, 36, 0x262A33U, Alpha, 0, 0, 0);
+    DrawDisc(&Cv, Px + 38, 160, 10, DotCol, Alpha);
+    DrawTextAA(&Cv, PillText, Px + 68, 148, 24, STROKE_MEDIUM(24), TRACK_NORMAL, UI_TEXT, Alpha);
   }
   if (PushHw) CopyBufRect(GET_HW_FB(), Back, Rx, Ry, Rw, Rh);
 }
@@ -968,28 +907,19 @@ static void DrawCountdownTextAlpha(unsigned ActiveSlot, unsigned Seconds, int Pa
     char Buf[64];
     size_t Pos = 0;
     const char *Label = SlotLabel(ActiveSlot);
-    if (Launching) {
-      const char *Pre = "LAUNCHING ";
-      while (*Pre) Buf[Pos++] = *Pre++;
-      while (*Label) Buf[Pos++] = *Label++;
-      Buf[Pos++] = ' '; Buf[Pos++] = '.'; Buf[Pos++] = '.'; Buf[Pos++] = '.'; Buf[Pos] = '\0';
-      DrawTextCentered(&Cv, Buf, (int32_t)FRAME_WIDTH / 2, 1656, 32, STROKE_SEMIBOLD(32), TRACK_NORMAL,
-                       LerpRgb(SlotAccent(ActiveSlot), 0xFFFFFFU, 100), Alpha);
-    } else if (Paused) {
-      DrawTextCentered(&Cv, "AUTO-BOOT PAUSED  -  PRESS ENTER OR POWER TO BOOT",
-                       (int32_t)FRAME_WIDTH / 2, 1658, 28, STROKE_MEDIUM(28), TRACK_NORMAL, 0xFBBF24U, Alpha);
-    } else {
-      const char *Pre = "BOOTING ";
-      while (*Pre) Buf[Pos++] = *Pre++;
-      while (*Label) Buf[Pos++] = *Label++;
+    const char *Pre = Launching ? "STARTING " : Paused ? "PAUSED  /  " : "BOOTING ";
+    while (*Pre) Buf[Pos++] = *Pre++;
+    while (*Label) Buf[Pos++] = *Label++;
+    if (!Paused && !Launching) {
       const char *Mid = " IN ";
       while (*Mid) Buf[Pos++] = *Mid++;
       if (Seconds >= 10U) Buf[Pos++] = (char)('0' + (Seconds / 10U) % 10U);
       Buf[Pos++] = (char)('0' + (Seconds % 10U));
       Buf[Pos++] = 'S';
-      Buf[Pos] = '\0';
-      DrawTextCentered(&Cv, Buf, (int32_t)FRAME_WIDTH / 2, 1658, 30, STROKE_MEDIUM(30), TRACK_NORMAL, 0xCBD5E1U, Alpha);
     }
+    Buf[Pos] = '\0';
+    DrawTextCentered(&Cv, Buf, (int32_t)FRAME_WIDTH / 2, 1654, 36, STROKE_MEDIUM(36),
+                     TRACK_NORMAL, Launching ? 0x95C2FFU : Paused ? UI_PAUSED : UI_TEXT, Alpha);
   }
   if (PushHw) CopyBufRect(GET_HW_FB(), Back, Rx, Ry, Rw, Rh);
 }
@@ -1000,7 +930,7 @@ static void DrawCountdownText(unsigned ActiveSlot, unsigned Seconds, int Paused,
 
 static void DrawProgressBarAlpha(uint32_t BarColor, unsigned Permille, uint32_t Alpha,
                                  uint32_t Expand255, int PushHw) {
-  const int32_t FullW = 1440, TrackH = 12, FullX = ((int32_t)FRAME_WIDTH - FullW) / 2, TrackY = 1746;
+  const int32_t FullW = 1080, TrackH = 16, FullX = ((int32_t)FRAME_WIDTH - FullW) / 2, TrackY = 1746;
   int32_t Rx = FullX - 24, Ry = TrackY - 16, Rw = FullW + 48, Rh = TrackH + 32;
   uint32_t *Back = GET_BACKBUF();
   FillBgGradientRect(Back, Rx, Ry, Rw, Rh);
@@ -1010,13 +940,11 @@ static void DrawProgressBarAlpha(uint32_t BarColor, unsigned Permille, uint32_t 
     if (CurW < 24) CurW = 24;
     int32_t CurX = ((int32_t)FRAME_WIDTH - CurW) / 2;
 
-    DrawPill(&Cv, CurX, TrackY, CurW, TrackH, 6, 0x162033U, Alpha, 0, 0, 0);
+    DrawPill(&Cv, CurX, TrackY, CurW, TrackH, TrackH / 2, UI_TRACK, Alpha, 0, 0, 0);
     if (Permille > 1000U) Permille = 1000U;
     int32_t FillW = (int32_t)((Permille * (uint32_t)CurW) / 1000U);
-    if (FillW >= 12) {
-      DrawRoundedRect(&Cv, CurX, TrackY, FillW, TrackH, 6,
-                      LerpRgb(BarColor, 0xFFFFFFU, 50), BarColor, Alpha,
-                      0, 0, 0, 0, 12, BarColor, (90U * Alpha) / 255U);
+    if (FillW >= TrackH) {
+      DrawPill(&Cv, CurX, TrackY, FillW, TrackH, TrackH / 2, BarColor, Alpha, 0, 0, 0);
     }
   }
   if (PushHw) CopyBufRect(GET_HW_FB(), Back, Rx, Ry, Rw, Rh);
@@ -1026,14 +954,20 @@ static void DrawProgressBar(uint32_t BarColor, unsigned Permille, int PushHw) {
   DrawProgressBarAlpha(BarColor, Permille, 255U, 255U, PushHw);
 }
 
-static void DrawKeyHintItem(const UI_CANVAS *Cv, int32_t *CurX, int32_t Y,
-                            const char *KeyCap, const char *Label, uint32_t Alpha) {
-  int32_t Kw = MeasureTextPx(KeyCap, 20, TRACK_NORMAL) + 40;
-  DrawPill(Cv, *CurX, Y, Kw, 48, 12, 0x162136U, Alpha, 2, 0x314363U, Alpha);
-  DrawTextCentered(Cv, KeyCap, *CurX + Kw / 2, Y + 14, 20, STROKE_MEDIUM(20), TRACK_NORMAL, 0xE2E8F0U, Alpha);
-  *CurX += Kw + 18;
-  DrawTextAA(Cv, Label, *CurX, Y + 14, 20, STROKE_MEDIUM(20), TRACK_NORMAL, 0x8395AFU, Alpha);
-  *CurX += MeasureTextPx(Label, 20, TRACK_NORMAL) + 64;
+#define HINT_H 26
+#define HINT_GAP 64
+
+static int32_t KeyHintWidth(const char *KeyCap, const char *Label) {
+  return MeasureTextPx(KeyCap, HINT_H, TRACK_NORMAL) + 48 + 20 + MeasureTextPx(Label, HINT_H, TRACK_NORMAL);
+}
+
+static void DrawKeyHintItem(const UI_CANVAS *Cv, int32_t *CurX, const char *KeyCap,
+                            const char *Label, uint32_t Alpha) {
+  int32_t Kw = MeasureTextPx(KeyCap, HINT_H, TRACK_NORMAL) + 48;
+  DrawPill(Cv, *CurX, 1868, Kw, 68, 21, 0x25262CU, Alpha, 0, 0, 0);
+  DrawTextCentered(Cv, KeyCap, *CurX + Kw / 2, 1889, HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_TEXT, Alpha);
+  DrawTextAA(Cv, Label, *CurX + Kw + 20, 1889, HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_MUTED, Alpha);
+  *CurX += KeyHintWidth(KeyCap, Label) + HINT_GAP;
 }
 
 static void DrawFooterHintsAlpha(int KbdReady, int HaveKeys, int Paused, uint32_t Alpha, int PushHw) {
@@ -1042,31 +976,23 @@ static void DrawFooterHintsAlpha(int KbdReady, int HaveKeys, int Paused, uint32_
   FillBgGradientRect(Back, Rx, Ry, Rw, Rh);
   if (Alpha > 0U) {
     UI_CANVAS Cv = { Back, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
-
     if (!HaveKeys && !KbdReady) {
-      DrawTextCentered(&Cv, "CONTINUING SAVED STARTUP", (int32_t)FRAME_WIDTH / 2, 1890,
-                       22, STROKE_MEDIUM(22), TRACK_WIDE, 0x7C8EA8U, Alpha);
+      DrawTextCentered(&Cv, "CONTINUING SAVED STARTUP", (int32_t)FRAME_WIDTH / 2, 1889,
+                       HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_MUTED, Alpha);
     } else {
-      const char *K1 = KbdReady ? "[ ] / VOL" : "VOL + / -";
-      const char *L1 = "SELECT";
-      const char *K2 = kKeyRangeLabels[CARD_COUNT <= 6U ? CARD_COUNT : 6U];
-      const char *L2 = "DIRECT";
-      const char *K3 = KbdReady ? "ENTER / PWR" : "POWER";
-      const char *L3 = "BOOT";
-      const char *K4 = KbdReady ? "ESC / VOL+-" : "VOL+ & -";
-      const char *L4 = Paused ? "RESUME" : "PAUSE";
-
-      int32_t TotalW = MeasureTextPx(K1, 20, TRACK_NORMAL) + 40 + 18 + MeasureTextPx(L1, 20, TRACK_NORMAL) + 64;
-      if (KbdReady) TotalW += MeasureTextPx(K2, 20, TRACK_NORMAL) + 40 + 18 + MeasureTextPx(L2, 20, TRACK_NORMAL) + 64;
-      TotalW += MeasureTextPx(K3, 20, TRACK_NORMAL) + 40 + 18 + MeasureTextPx(L3, 20, TRACK_NORMAL) + 64;
-      TotalW += MeasureTextPx(K4, 20, TRACK_NORMAL) + 40 + 18 + MeasureTextPx(L4, 20, TRACK_NORMAL);
-
-      int32_t CurX = ((int32_t)FRAME_WIDTH - TotalW) / 2;
-      int32_t HintY = 1876;
-      DrawKeyHintItem(&Cv, &CurX, HintY, K1, L1, Alpha);
-      if (KbdReady) DrawKeyHintItem(&Cv, &CurX, HintY, K2, L2, Alpha);
-      DrawKeyHintItem(&Cv, &CurX, HintY, K3, L3, Alpha);
-      DrawKeyHintItem(&Cv, &CurX, HintY, K4, L4, Alpha);
+      const char *Select = !KbdReady ? "VOL + / -" : HaveKeys ? "[ ] / VOL" : "[ ]";
+      const char *Boot = !KbdReady ? "POWER" : HaveKeys ? "ENTER / PWR" : "ENTER";
+      const char *Pause = !KbdReady ? "VOL+ & VOL-" : HaveKeys ? "ESC / VOL+-" : "ESC";
+      const char *Toggle = Paused ? "RESUME" : "PAUSE";
+      const char *Numbers = kKeyRangeLabels[CARD_COUNT];
+      int32_t TotalW = KeyHintWidth(Select, "SELECT") + KeyHintWidth(Boot, "BOOT") +
+                       KeyHintWidth(Pause, Toggle) + 2 * HINT_GAP;
+      if (KbdReady) TotalW += KeyHintWidth(Numbers, "JUMP") + HINT_GAP;
+      int32_t X = ((int32_t)FRAME_WIDTH - TotalW) / 2;
+      DrawKeyHintItem(&Cv, &X, Select, "SELECT", Alpha);
+      if (KbdReady) DrawKeyHintItem(&Cv, &X, Numbers, "JUMP", Alpha);
+      DrawKeyHintItem(&Cv, &X, Boot, "BOOT", Alpha);
+      DrawKeyHintItem(&Cv, &X, Pause, Toggle, Alpha);
     }
   }
   if (PushHw) CopyBufRect(GET_HW_FB(), Back, Rx, Ry, Rw, Rh);
@@ -1173,9 +1099,9 @@ void PianoEarlyDrawSplash(const void *Fdt) {
   uint32_t *Hw = GET_HW_FB();
   FillBgGradientRect(Hw, 0, 0, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT);
   UI_CANVAS Cv = { Hw, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
-  DrawSunUefiMarkAlpha(&Cv, (int32_t)FRAME_WIDTH / 2, 920, 255U);
+  DrawPianoMark(&Cv, (int32_t)FRAME_WIDTH / 2, 920, 255U);
   DrawTextCentered(&Cv, "MULTIBOOT  STARTING", (int32_t)FRAME_WIDTH / 2, 1020,
-                   36, STROKE_SEMIBOLD(36), TRACK_WIDE, 0xE2E8F0U, 255U);
+                   36, STROKE_SEMIBOLD(36), TRACK_WIDE, UI_TEXT, 255U);
   DirectFlushBar();
 }
 
@@ -1197,13 +1123,13 @@ void PianoEarlyStatus(const char *Message, unsigned Percent) {
   if (Message) {
     FillBgGradientRect(Hw, 600, 1636, 2000, 76);
     DrawTextCentered(&Cv, Message, (int32_t)FRAME_WIDTH / 2, 1656,
-                     32, STROKE_SEMIBOLD(32), TRACK_NORMAL, 0x7DD3FCU, 255U);
+                     32, STROKE_SEMIBOLD(32), TRACK_NORMAL, UI_TEXT, 255U);
   }
   if (Percent > 100U) Percent = 100U;
-  FillBgGradientRect(Hw, 856, 1730, 1488, 44);
-  DrawPill(&Cv, 880, 1746, 1440, 12, 6, 0x162033U, 255U, 0, 0, 0);
-  int32_t FillW = (int32_t)((1440U * Percent) / 100U);
-  if (FillW >= 12) DrawPill(&Cv, 880, 1746, FillW, 12, 6, 0x38BDF8U, 255U, 0, 0, 0);
+  FillBgGradientRect(Hw, 1040, 1730, 1120, 48);
+  DrawPill(&Cv, 1060, 1746, 1080, 16, 8, UI_TRACK, 255U, 0, 0, 0);
+  int32_t FillW = (int32_t)((1080U * Percent) / 100U);
+  if (FillW >= 16) DrawPill(&Cv, 1060, 1746, FillW, 16, 8, UI_PRIMARY, 255U, 0, 0, 0);
   DirectFlushBar();
 }
 
@@ -1217,12 +1143,11 @@ static inline uint32_t EaseOutCubic255(uint32_t T) {
 
 #if defined(__aarch64__) && !defined(PIANO_HOST_FRAME_PTR)
 /* Phase 1 Transition: Fast 64-bit 2-pixel dissolve from live Xiaomi first-screen splash
- * (captured in SplashSrc) into the midnight-slate vertical gradient (#080C15 -> #0F1729). */
+ * (captured in SplashSrc) into the chooser background. */
 static void DissolveXiaomiSplashFrame(const uint32_t *SplashSrc, uint32_t T255) {
   uint32_t *Hw = GET_HW_FB();
-  const uint32_t BgTop = 0x080C15U, BgBot = 0x0F1729U;
   for (uint32_t Y = 0; Y < FRAME_HEIGHT; ++Y) {
-    uint32_t BgC = LerpRgb(BgTop, BgBot, (Y * 255U) / FRAME_HEIGHT);
+    uint32_t BgC = BackgroundRow(Y);
     uint32_t BlackBlend = LerpRgb(0x000000U, BgC, T255);
     uint64_t BlackPair = (uint64_t)BlackBlend | ((uint64_t)BlackBlend << 32);
     const uint64_t *Src64 = (const uint64_t *)(const void *)(SplashSrc + (size_t)Y * FRAME_WIDTH);
@@ -1245,9 +1170,13 @@ static void DissolveXiaomiSplashFrame(const uint32_t *SplashSrc, uint32_t T255) 
   }
 }
 
-#define CARD_ENTER_SLIDE 88
+#endif
 
-/* Phase 2 Transition: Staggered 2-card rise + header/footer fade-in at ElapMs in [0..260]. */
+#define CARD_ENTER_SLIDE 88
+#define INTRO_MS 260U
+#define RISE_MS 175U
+
+/* Phase 2 Transition: Staggered card rise + header/footer fade-in at ElapMs in [0..260]. */
 static void RenderDockEntranceStep(unsigned ActiveSlot, int KbdState, int HaveKeys,
                                    uint32_t ElapMs, int PushHw) {
   /* Header & status pill fade in over 0..150 ms */
@@ -1256,13 +1185,13 @@ static void RenderDockEntranceStep(unsigned ActiveSlot, int KbdState, int HaveKe
   DrawHeaderRegionAlpha(GET_BACKBUF(), HdrA, PushHw);
   DrawStatusPillAlpha(KbdState, HdrA, PushHw);
 
-  /* 2 OS Dock cards rise smoothly with 45 ms left-to-right stagger (175 ms each) */
+  /* The final card must finish its 175 ms rise by the end of the 260 ms intro. */
   for (unsigned Slot = 0; Slot < CARD_COUNT; ++Slot) {
-    uint32_t Delay = Slot * 45U;
+    uint32_t Delay = CARD_COUNT > 1U ? Slot * (INTRO_MS - RISE_MS) / (CARD_COUNT - 1U) : 0U;
     uint32_t LocalT = 0U;
     if (ElapMs > Delay) {
       uint32_t Dt = ElapMs - Delay;
-      LocalT = (Dt >= 175U) ? 255U : (Dt * 255U) / 175U;
+      LocalT = (Dt >= RISE_MS) ? 255U : (Dt * 255U) / RISE_MS;
     }
     uint32_t E = EaseOutCubic255(LocalT);
     int32_t Slide = (int32_t)(((255U - E) * (uint32_t)CARD_ENTER_SLIDE + 127U) / 255U);
@@ -1270,11 +1199,17 @@ static void RenderDockEntranceStep(unsigned ActiveSlot, int KbdState, int HaveKe
   }
 
   /* Bottom countdown, center-expanding progress bar & footer hints over 80..260 ms */
-  uint32_t BotRaw = (ElapMs <= 80U) ? 0U : (ElapMs >= 260U ? 255U : ((ElapMs - 80U) * 255U) / 180U);
+  uint32_t BotRaw = (ElapMs <= 80U) ? 0U : (ElapMs >= INTRO_MS ? 255U : ((ElapMs - 80U) * 255U) / (INTRO_MS - 80U));
   uint32_t BotE = EaseOutCubic255(BotRaw);
   DrawCountdownTextAlpha(ActiveSlot, BOOT_TIMEOUT_SEC, 0, 0, BotE, PushHw);
-  DrawProgressBarAlpha(SlotAccent(ActiveSlot), 1000U, BotE, BotE, PushHw);
+  DrawProgressBarAlpha(UI_PRIMARY, 1000U, BotE, BotE, PushHw);
   DrawFooterHintsAlpha(KbdState == PIANO_POGO_STATE_READY, HaveKeys, 0, BotE, PushHw);
+}
+
+#ifdef PIANO_HOST_FRAME_PTR
+/* Replay the real dirty-rectangle animation against the last preview's sprite cache. */
+void PianoEarlyPreviewEntrance(unsigned Entry, int KbdState, uint32_t ElapMs) {
+  RenderDockEntranceStep(EntryIdxToSlot(Entry), KbdState, 1, ElapMs, 1);
 }
 #endif
 
@@ -1296,7 +1231,7 @@ void PianoEarlyRenderPreviewMeta(const PIANO_MULTI_META *Meta, uint32_t HiddenMa
     CompositeCardSlot(I, I == ActiveSlot ? 255U : 0U, 0);
   }
   DrawCountdownText(ActiveSlot, Seconds, Paused, Launching, 0);
-  DrawProgressBar(Paused ? 0xF59E0BU : SlotAccent(ActiveSlot), Permille, 0);
+  DrawProgressBar(Paused && !Launching ? UI_PAUSED : UI_PRIMARY, Paused || Launching ? 1000U : Permille, 0);
   DrawFooterHints(KbdState == PIANO_POGO_STATE_READY, 1, Paused, 0);
   CopyBufRect(GET_HW_FB(), GET_BACKBUF(), 0, 0, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT);
 }
@@ -1401,13 +1336,13 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
     }
   }
 
-  /* Prepare clean midnight-slate BackBuf now that Xiaomi splash is dissolved */
+  /* Prepare clean BackBuf now that Xiaomi splash is dissolved */
   FillBgGradientRect(GET_BACKBUF(), 0, 0, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT);
 
-  /* Phase 2 (180..440 ms): 60fps staggered 4-card upward glide + header/footer fade-in */
+  /* Phase 2 (180..440 ms): 60fps staggered card glide + header/footer fade-in */
   if (!SkipIntro) {
     uint64_t RiseStart = PianoEarlyCounter();
-    uint64_t RiseDur = (Freq * 260ULL) / 1000ULL;
+    uint64_t RiseDur = (Freq * INTRO_MS) / 1000ULL;
     uint64_t IntroLast = 0;
     for (;;) {
       uint64_t Now = PianoEarlyCounter();
@@ -1424,12 +1359,12 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
       }
       uint64_t Elap = Now - RiseStart;
       if (Elap >= RiseDur) {
-        RenderDockEntranceStep(ActiveSlot, LastKbdState, HaveKeys, 260U, 1);
+        RenderDockEntranceStep(ActiveSlot, LastKbdState, HaveKeys, INTRO_MS, 1);
         break;
       }
       if (!IntroLast || Now - IntroLast >= FrameStep) {
         IntroLast = Now;
-        uint32_t ElapMs = (uint32_t)((Elap * 260ULL) / RiseDur);
+        uint32_t ElapMs = (uint32_t)((Elap * INTRO_MS) / RiseDur);
         RenderDockEntranceStep(ActiveSlot, LastKbdState, HaveKeys, ElapMs, 1);
       }
       __asm__ volatile("yield");
@@ -1443,7 +1378,7 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
     DrawStatusPill(LastKbdState, 0);
     for (unsigned I = 0; I < CARD_COUNT; ++I) CompositeCardSlot(I, CurFocus[I], 0);
     DrawCountdownText(ActiveSlot, ShownSec, 0, 0, 0);
-    DrawProgressBar(SlotAccent(ActiveSlot), 1000U, 0);
+    DrawProgressBar(UI_PRIMARY, 1000U, 0);
     DrawFooterHints(LastKbdState == PIANO_POGO_STATE_READY, HaveKeys, 0, 0);
     CopyBufRect(GET_HW_FB(), GET_BACKBUF(), 0, 0, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT);
   }
@@ -1468,8 +1403,6 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
   const uint64_t AnimDur   = (Freq * 170ULL) / 1000ULL;
   int Animating = 0;
   uint64_t AnimStart = StartTick;
-  uint32_t StartBarColor = SlotAccent(ActiveSlot);
-  uint32_t CurBarColor   = StartBarColor;
 
   for (;;) {
     uint64_t Now = PianoEarlyCounter();
@@ -1572,7 +1505,7 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
         ShownSec = BOOT_TIMEOUT_SEC;
       }
       DrawCountdownText(ActiveSlot, ShownSec, Paused, 0, 1);
-      DrawProgressBar(Paused ? 0xF59E0BU : CurBarColor,
+      DrawProgressBar(Paused ? UI_PAUSED : UI_PRIMARY,
                       Paused ? 1000U : (unsigned)(((Deadline - Now) * 1000ULL) / TimeoutSpan), 1);
       DrawFooterHints(LastKbdState == PIANO_POGO_STATE_READY, HaveKeys, Paused, 1);
     }
@@ -1580,7 +1513,6 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
     /* D. Apply Card switch (interruptible smooth Ease-Out transition) */
     if (NeedSelect && NewSlot != ActiveSlot) {
       for (unsigned I = 0; I < CARD_COUNT; ++I) StartFocus[I] = CurFocus[I];
-      StartBarColor = CurBarColor;
       ActiveSlot = NewSlot;
       Animating = 1;
       AnimStart = Now;
@@ -1607,7 +1539,6 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
             CompositeCardSlot(I, CurFocus[I], 1);
           }
         }
-        CurBarColor = LerpRgb(StartBarColor, SlotAccent(ActiveSlot), Eased);
         if (RawT >= 255U) Animating = 0;
       }
       if (!Paused) {
@@ -1618,9 +1549,7 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
           DrawCountdownText(ActiveSlot, ShownSec, 0, 0, 1);
         }
         unsigned Permille = (TimeoutSpan > 0ULL) ? (unsigned)((Rem * 1000ULL) / TimeoutSpan) : 0U;
-        DrawProgressBar(CurBarColor, Permille, 1);
-      } else if (Animating) {
-        DrawProgressBar(0xF59E0BU, 1000U, 1);
+        DrawProgressBar(UI_PRIMARY, Permille, 1);
       }
     }
     __asm__ volatile("yield");
@@ -1635,7 +1564,7 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
     }
   }
   DrawCountdownText(ActiveSlot, 0U, 0, 1, 1);
-  DrawProgressBar(SlotAccent(ActiveSlot), 1000U, 1);
+  DrawProgressBar(UI_PRIMARY, 1000U, 1);
   if (Confirmed) {
     uint64_t Brief = PianoEarlyCounter() + (Freq * 110ULL) / 1000ULL;
     while (PianoEarlyCounter() < Brief) __asm__ volatile("yield");

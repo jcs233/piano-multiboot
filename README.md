@@ -2,7 +2,7 @@
 
 **简体中文** | [English](README.en.md)
 
-[![CI & Release](https://github.com/SKI-NIGHT/piano-multiboot/actions/workflows/ci-release.yml/badge.svg)](https://github.com/SKI-NIGHT/piano-multiboot/actions/workflows/ci-release.yml)
+[![CI & Release](https://github.com/jcs233/piano-multiboot/actions/workflows/ci-release.yml/badge.svg)](https://github.com/jcs233/piano-multiboot/actions/workflows/ci-release.yml)
 [![Device](https://img.shields.io/badge/Device-Xiaomi%20Pad%208%20Pro%20(piano)-38bdf8.svg)](docs/ARCHITECTURE.md)
 [![SoC](https://img.shields.io/badge/SoC-Snapdragon%208%20Elite%20(SM8750)-f59e0b.svg)](docs/ARCHITECTURE.md)
 [![Protocol](https://img.shields.io/badge/Protocol-PIANO--MULTIv2%20%2B%20PIANO--UEFIv1-10b981.svg)](docs/ARCHITECTURE.md)
@@ -11,6 +11,18 @@
 面向 **小米平板 8 Pro（`piano` / 骁龙 8 至尊版 SM8750）** 的统一多系统 **Pre-UEFI 引导链、Android WebUI 模块与 PC 纯 Python 离线管理工具**。
 
 基于「合体 BOOT」架构，在**不擦除原厂 `dtbo`、不破坏原厂 HyperOS 与 Recovery** 的前提下，于单个 96 MiB `boot` 分区内动态承载 **1 ~ 6 个系统 / UEFI 条目**（条目 0 固定为原厂 Android + 最多 5 个可自由增删的 Windows / Linux / macOS / 自定义 UEFI），并支持随时**逐字节无损还原原厂 `boot`**。
+
+## 界面预览
+
+本分支基于 [SKI-NIGHT/piano-multiboot](https://github.com/SKI-NIGHT/piano-multiboot)，参考 [Miuix](https://github.com/compose-miuix-ui/miuix) 的配色与控件。WebUI 使用本地 HTML、CSS、JavaScript 和 SVG，随系统切换深浅主题。开机选单使用 C 直接绘制，无需联网或加载字体。
+
+| 启动选择 | Pre-UEFI 开机选单 |
+| --- | --- |
+| ![启动选择](docs/screenshots/web-boot.png) | ![开机选单](docs/screenshots/selector.png) |
+
+[深色条目管理](docs/screenshots/web-entries.png) · [窄屏布局](docs/screenshots/web-mobile.png) · WebUI 使用模拟数据，选单截图来自主机端帧缓冲渲染。
+
+在「启动选择」中，设备状态卡显示已经保存的启动项。选择其他系统时会标注「未保存」，点击「保存并重启」可在确认窗口核对目标。开机选单中按音量键移动选择，短按电源键启动，同时按两个音量键暂停或恢复倒计时。连接磁吸键盘后也可用方向键或数字键选择，按 `Enter` 启动，按 `Esc` 暂停或恢复。
 
 > [!IMPORTANT]
 > **致谢与上游声明（Project SunUEFI）**
@@ -24,7 +36,7 @@
 
 ```mermaid
 flowchart LR
-    ABL["Xiaomi XBL / ABL"] --> SEL["Pre-UEFI 选择器<br/>PIANO-MULTIv2 · 60fps Dark Dock<br/>音量键 / 磁吸键盘 1~6"]
+    ABL["Xiaomi XBL / ABL"] --> SEL["Pre-UEFI 选择器<br/>PIANO-MULTIv2 · 60fps · Piano UI<br/>音量键 / 磁吸键盘 1~6"]
     SEL -->|"条目 0 (5s 默认)"| AND["原厂 Android GKI<br/>HyperOS 完整保留"]
     SEL -->|"KIND=AUXOS"| WIN["AuxiliaryOS<br/>fast-EFI v3 + TZC5<br/>Windows 11 ARM64"]
     SEL -->|"KIND=UEFI_SUNUEFI"| LIN["SunUEFI (EDK2)<br/>SimpleInit APPv1<br/>Linux"]
@@ -37,7 +49,7 @@ flowchart LR
 
 ## 核心特性
 
-- **裸机 60fps Pre-UEFI 选单 (`selector/`)**：3200×2136 抗锯齿矢量 UI（自适应 2–6 卡片 Dark Dock），支持 **音量键** 与 **WN8030 原装磁吸键盘**（方向键 / `1..6` / `Enter` / `Esc`）；开机 logo 出现后按任意音量键可强制进入多系统选单并显示全部条目。
+- **裸机 60fps Pre-UEFI 选单 (`selector/`)**：3200×2136 抗锯齿矢量 UI（按可见条目自适应排列 1–6 张卡片），支持 **音量键** 与 **WN8030 原装磁吸键盘**（方向键 / `1..6` / `Enter` / `Esc`）；开机 logo 出现后按任意音量键可强制进入多系统选单并显示全部条目。
 - **4 类统一精确导入 (`PIANO-UEFIv1`)**：256 B 自校验头 + SHA-256 + 内嵌 Pogo 固件校验，自动识别：
   1. 原生 `.uefi` 容器；
   2. 官方 SunUEFI（96 MiB `SUNUEFI-SPLITv1` 合体 `boot.img` 或独立 `SunUEFI-UEFI-Fastboot.img`）；
@@ -55,7 +67,7 @@ flowchart LR
 
 ### 方式一：Android 模块（KernelSU / SukiSU / Magisk）
 
-从 [Releases](https://github.com/SKI-NIGHT/piano-multiboot/releases) 下载对应产物：
+请使用本分支的[构建产物](https://github.com/jcs233/piano-multiboot/actions)或从源码构建。上游发布的同版本安装包不含本分支的界面改动。
 
 | 文件 | 说明 |
 | --- | --- |
@@ -70,7 +82,7 @@ flowchart LR
 2. 重启一次 Android 激活模块，打开 **WebUI**：
    - **首次安装**：切至「条目管理」点击 `+ 新增` 导入镜像，完成后点击顶部 **「立即安装」**；
    - **从官方 SunUEFI 迁移**：检测到 `SUNUEFI-SPLITv1`（含 `SUNUEFI-RSTRv1`）时无需预先导入，直接点击 **「立即升级」** 即可自动保留内置 `LINUX` 条目；
-   - **日常使用**：默认进入「启动选择」即可一键切换默认系统、开关 **「关机插电自动进入充电模式」**（需 `selector.bin` 与当前模块同步）或重启；OTA 更新前可在 WebUI 一键预装非活动槽位；
+   - **日常使用**：默认进入「启动选择」即可一键切换默认系统、开关 **「关机插电充电」**（需 `selector.bin` 与当前模块同步）或重启；OTA 更新前可在 WebUI 一键预装非活动槽位；
    - **恢复原厂**：点击「条目管理」底部的 **「还原原厂 BOOT」** 或直接卸载模块即可逐字节还原。
 
 > [!NOTE]
@@ -102,7 +114,7 @@ python3 tools/piano_multiboot_offline.py restore -i boot_mb.img -o boot_restored
 
 ### AuxiliaryOS 的 Windows 直启
 
-- 在 WebUI 导入/升级 AuxiliaryOS 或点击条目右侧齿轮 `⚙` 可开关「自动启动 Windows」及设置 AuxiliaryOS 菜单等待秒数（`0` 秒跳过菜单、`1–60` 秒倒计时；仅在存在唯一 Windows Boot Manager 时自动启动）。
+- 在 WebUI 导入/升级 AuxiliaryOS 或点击条目右侧的滑杆设置按钮 可开关「自动启动 Windows」及设置 AuxiliaryOS 菜单等待秒数（`0` 秒跳过菜单、`1–60` 秒倒计时；仅在存在唯一 Windows Boot Manager 时自动启动）。
 - PC 离线工具可直接原地修改现有 BOOT，无需重新导入源文件：
 
 ```bash
@@ -117,9 +129,11 @@ python3 tools/piano_multiboot_offline.py windows-direct -i boot_mb.img -o boot_d
 
 ```bash
 # 依赖：clang/lld/llvm-objcopy + libfdt (selector), aarch64-linux-gnu-gcc + gcc (CLI), python3 >= 3.8, zip, node (run_tests.sh)
-bash build_all.sh          # 一键构建 selector + CLI + pogo_fw.lz4 + 全部发布产物至 build/release-dist/
+PIANO_GITHUB_REPO=jcs233/piano-multiboot bash build_all.sh  # 一键构建 selector + CLI + pogo_fw.lz4 + 全部发布产物至 build/release-dist/
 bash tests/run_tests.sh    # 运行 12 阶段自闭环测试（可选 PIANO_REAL_IMAGES_DIR 跑真实镜像 C/Python 逐字节对拍）
 ```
+
+请使用普通用户运行自测，以便模拟只读目录。另可在已安装 Playwright 与 Chromium 的环境中运行 `node tests/test_webui.cjs` 验证 WebUI。指定 `PIANO_SCREENSHOTS=build/screens` 可保存截图，`CHROMIUM_PATH` 可指定浏览器路径。
 
 **仓库目录**：`selector/`（裸机 Pre-UEFI 选择器）、`android-tools/`（静态 ARM64/Host C CLI）、`aux-fastefi/`（AuxiliaryOS fast-EFI v3 与 TZC5 补丁）、`module/`（Android 模块脚本与 WebUI）、`tools/`（Python 离线工具与构建打包脚本）、`tests/`（自闭环测试套件）、`vendor/sunuefi/`（第三方固件声明）。
 
