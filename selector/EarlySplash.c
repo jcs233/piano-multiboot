@@ -6,6 +6,8 @@
 #include "BootRequest.h"
 #include "EarlyKeys.h"
 #include "EarlyPogo.h"
+#include "MenuGlyphs.h"
+#include "MenuKeys.h"
 
 #ifndef PIANO_HOST_TEST
 void *memset(void *Target, int Value, unsigned long Bytes) {
@@ -171,6 +173,12 @@ static void ConfigureLayoutFromMeta(const PIANO_MULTI_META *Meta, uint32_t Hidde
 #define CHOOSER_NOT_RENDERED 0x5A5A5A5AU
 #define CHOOSER_RENDERED     0xA5A5A5A5U
 static volatile uint32_t gChooserRendered = CHOOSER_NOT_RENDERED;
+
+/* Keep the language in initialized data. A menu shortcut changes only this boot. */
+static volatile uint32_t gMenuChinese = 1U;
+void PianoEarlySetMenuEnglish(int English) { gMenuChinese = !English; }
+int PianoEarlyMenuEnglish(void) { return !gMenuChinese; }
+#define UI_TEXT_FOR(Zh, En) (gMenuChinese ? (Zh) : (En))
 
 /* ============================================================================
  * Pure Integer Math & ARGB Pixel Compositing (zero float, zero NEON)
@@ -523,29 +531,71 @@ static void RenderGlyphMask(char Ch, int32_t Mw, int32_t Mh, int32_t PadQ4, int3
 #undef GLINE
 #undef GARC
 
+/* Only the built-in captions use three-byte UTF-8. OS names remain ASCII. */
+static uint16_t NextGlyph(const char **Text) {
+  const uint8_t *P = (const uint8_t *)*Text;
+  if ((P[0] & 0xF0U) == 0xE0U && (P[1] & 0xC0U) == 0x80U && (P[2] & 0xC0U) == 0x80U) {
+    *Text += 3;
+    return (uint16_t)(((P[0] & 15U) << 12) | ((P[1] & 63U) << 6) | (P[2] & 63U));
+  }
+  ++(*Text);
+  return P[0];
+}
+
+static int32_t GlyphWidth(uint16_t Ch, int32_t CapH) {
+  return Ch > 127U ? CapH * 7 / 6 : GlyphAdvancePct((char)Ch) * CapH / 100;
+}
+
 static int32_t MeasureTextPx(const char *Str, int32_t CapH, int32_t TrackPct) {
   int32_t Total = 0;
-  for (size_t I = 0; Str[I]; ++I) {
-    Total += (GlyphAdvancePct(Str[I]) * CapH) / 100;
-    if (Str[I + 1]) Total += (TrackPct * CapH) / 100;
+  while (*Str) {
+    Total += GlyphWidth(NextGlyph(&Str), CapH);
+    if (*Str) Total += TrackPct * CapH / 100;
   }
   return Total;
+}
+
+static inline unsigned Coverage(const uint8_t *Glyph, unsigned Index) {
+  return ((Glyph[Index / 4U] >> ((Index & 3U) * 2U)) & 3U) * 85U;
+}
+
+/* Bilinear interpolation, Q8 source coordinates. No heap or floating point. */
+static void DrawHan(const UI_CANVAS *Cv, uint16_t Ch, int32_t X, int32_t Y, int32_t Size,
+                    uint32_t Color, uint32_t Alpha) {
+  unsigned I = 0;
+  while (I < sizeof(kMenuCodepoints) / sizeof(kMenuCodepoints[0]) && kMenuCodepoints[I] != Ch) ++I;
+  if (I == sizeof(kMenuCodepoints) / sizeof(kMenuCodepoints[0])) return;
+  const uint8_t *Glyph = kMenuGlyphs[I];
+  unsigned Step = (31U * 256U - 1U) / (unsigned)(Size - 1);
+  for (int32_t Dy = 0; Dy < Size; ++Dy) {
+    unsigned V = (unsigned)Dy * Step, Fy = V & 255U;
+    for (int32_t Dx = 0; Dx < Size; ++Dx) {
+      unsigned U = (unsigned)Dx * Step, Fx = U & 255U;
+      unsigned Pos = (V >> 8) * 32U + (U >> 8);
+      unsigned A = Coverage(Glyph, Pos) * (256U - Fx) + Coverage(Glyph, Pos + 1U) * Fx;
+      unsigned B = Coverage(Glyph, Pos + 32U) * (256U - Fx) + Coverage(Glyph, Pos + 33U) * Fx;
+      unsigned Opacity = (A * (256U - Fy) + B * Fy + 32768U) >> 16;
+      if (Opacity) CanvasBlendArgb(Cv->Buf, Cv->Stride, Cv->W, Cv->H, X + Dx, Y + Dy,
+                                  Color, Opacity * Alpha / 255U, Cv->HasAlpha);
+    }
+  }
 }
 
 static void DrawTextAA(const UI_CANVAS *Cv, const char *Str, int32_t X, int32_t Y, int32_t CapH,
                        int32_t StrokePx16, int32_t TrackPct, uint32_t Color, uint32_t Alpha) {
   int32_t PadPx = (StrokePx16 >> 4) + 4;
   int32_t PadQ4 = PadPx * 16, ScaleQ4 = CapH * 16;
-  int32_t Mh = CapH + PadPx * 2 + 4;
-  if (Mh > MASK_MAX) Mh = MASK_MAX;
+  int32_t Mh = IMin(MASK_MAX, CapH + PadPx * 2 + 4);
   int32_t CurX = X;
-  for (size_t I = 0; Str[I]; ++I) {
-    int32_t Adv = (GlyphAdvancePct(Str[I]) * CapH) / 100;
-    if (Str[I] != ' ') {
-      int32_t Mw = Adv + PadPx * 2 + 6;
-      if (Mw > MASK_MAX) Mw = MASK_MAX;
+  while (*Str) {
+    uint16_t Ch = NextGlyph(&Str);
+    int32_t Adv = GlyphWidth(Ch, CapH);
+    if (Ch > 127U) {
+      DrawHan(Cv, Ch, CurX, Y - (Adv - CapH) / 2, Adv, Color, Alpha);
+    } else if (Ch != ' ') {
+      int32_t Mw = IMin(MASK_MAX, Adv + PadPx * 2 + 6);
       MaskClear(Mw, Mh);
-      RenderGlyphMask(Str[I], Mw, Mh, PadQ4, ScaleQ4, StrokePx16);
+      RenderGlyphMask((char)Ch, Mw, Mh, PadQ4, ScaleQ4, StrokePx16);
       MaskBlit(Cv, CurX - PadPx, Y - PadPx, Mw, Mh, Color, Color, Alpha);
     }
     CurX += Adv + (TrackPct * CapH) / 100;
@@ -683,10 +733,10 @@ static uint32_t SlotAccent(unsigned Slot) {
 }
 static const char *SlotKindLabel(unsigned Slot) {
   uint32_t Kind = gLayout.Cards[Slot].Kind;
-  if (Kind == PIANO_ENTRY_KIND_ANDROID) return "STOCK GKI";
+  if (Kind == PIANO_ENTRY_KIND_ANDROID) return UI_TEXT_FOR("原厂 GKI", "STOCK GKI");
   if (Kind == PIANO_ENTRY_KIND_AUXOS) return "AUXILIARYOS";
   if (Kind == PIANO_ENTRY_KIND_UEFI_SUNUEFI) return "SUNUEFI";
-  return "UEFI IMAGE";
+  return UI_TEXT_FOR("UEFI 镜像", "UEFI IMAGE");
 }
 
 /* ============================================================================
@@ -779,7 +829,7 @@ static void DrawHeaderRegionAlpha(uint32_t *Dst, uint32_t Alpha, int PushHw) {
     UI_CANVAS Cv = { Dst, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
     DrawPianoMark(&Cv, 238, 160, Alpha);
     DrawTextAA(&Cv, "PIANO MULTIBOOT", 312, 144, 32, STROKE_MEDIUM(32), TRACK_NORMAL, UI_TEXT, Alpha);
-    DrawTextCentered(&Cv, "CHOOSE A SYSTEM", (int32_t)FRAME_WIDTH / 2, 402,
+    DrawTextCentered(&Cv, UI_TEXT_FOR("选择启动系统", "CHOOSE A SYSTEM"), (int32_t)FRAME_WIDTH / 2, 402,
                      60, STROKE_MEDIUM(60), 10, UI_TEXT, Alpha);
   }
   if (PushHw) {
@@ -879,8 +929,9 @@ static void DrawStatusPillAlpha(int KbdState, uint32_t Alpha, int PushHw) {
   if (Alpha > 0U) {
     UI_CANVAS Cv = { Back, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
 
-    const char *PillText = KbdState == PIANO_POGO_STATE_READY ? "KEYBOARD CONNECTED"
-                         : KbdState == PIANO_POGO_STATE_SYNC ? "CONNECTING KEYBOARD" : "VOLUME / POWER";
+    const char *PillText = KbdState == PIANO_POGO_STATE_READY ? UI_TEXT_FOR("键盘已连接", "KEYBOARD CONNECTED")
+                         : KbdState == PIANO_POGO_STATE_SYNC ? UI_TEXT_FOR("正在连接键盘", "CONNECTING KEYBOARD")
+                         : UI_TEXT_FOR("音量键 / 电源键", "VOLUME / POWER");
     uint32_t DotCol = KbdState == PIANO_POGO_STATE_READY ? 0x4BDD94U
                     : KbdState == PIANO_POGO_STATE_SYNC ? UI_PAUSED : 0x74ADFFU;
     int32_t Pw = MeasureTextPx(PillText, 24, TRACK_NORMAL) + 108;
@@ -907,16 +958,22 @@ static void DrawCountdownTextAlpha(unsigned ActiveSlot, unsigned Seconds, int Pa
     char Buf[64];
     size_t Pos = 0;
     const char *Label = SlotLabel(ActiveSlot);
-    const char *Pre = Launching ? "STARTING " : Paused ? "PAUSED  /  " : "BOOTING ";
+    const char *Pre = Launching ? UI_TEXT_FOR("正在启动 ", "STARTING ")
+                    : Paused ? UI_TEXT_FOR("已暂停  /  ", "PAUSED  /  ")
+                    : UI_TEXT_FOR("", "BOOTING ");
     while (*Pre) Buf[Pos++] = *Pre++;
-    while (*Label) Buf[Pos++] = *Label++;
     if (!Paused && !Launching) {
-      const char *Mid = " IN ";
-      while (*Mid) Buf[Pos++] = *Mid++;
+      if (!gMenuChinese) {
+        while (*Label) Buf[Pos++] = *Label++;
+        const char *Mid = " IN ";
+        while (*Mid) Buf[Pos++] = *Mid++;
+      }
       if (Seconds >= 10U) Buf[Pos++] = (char)('0' + (Seconds / 10U) % 10U);
       Buf[Pos++] = (char)('0' + (Seconds % 10U));
-      Buf[Pos++] = 'S';
+      const char *Suffix = UI_TEXT_FOR(" 秒后启动 ", "S");
+      while (*Suffix) Buf[Pos++] = *Suffix++;
     }
+    while (*Label) Buf[Pos++] = *Label++;
     Buf[Pos] = '\0';
     DrawTextCentered(&Cv, Buf, (int32_t)FRAME_WIDTH / 2, 1654, 36, STROKE_MEDIUM(36),
                      TRACK_NORMAL, Launching ? 0x95C2FFU : Paused ? UI_PAUSED : UI_TEXT, Alpha);
@@ -971,28 +1028,34 @@ static void DrawKeyHintItem(const UI_CANVAS *Cv, int32_t *CurX, const char *KeyC
 }
 
 static void DrawFooterHintsAlpha(int KbdReady, int HaveKeys, int Paused, uint32_t Alpha, int PushHw) {
-  int32_t Rx = 320, Ry = 1856, Rw = 2560, Rh = 96;
+  int32_t Rx = 180, Ry = 1856, Rw = 2840, Rh = 96;
   uint32_t *Back = GET_BACKBUF();
   FillBgGradientRect(Back, Rx, Ry, Rw, Rh);
   if (Alpha > 0U) {
     UI_CANVAS Cv = { Back, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
     if (!HaveKeys && !KbdReady) {
-      DrawTextCentered(&Cv, "CONTINUING SAVED STARTUP", (int32_t)FRAME_WIDTH / 2, 1889,
+      DrawTextCentered(&Cv, UI_TEXT_FOR("正在启动", "CONTINUING SAVED STARTUP"), (int32_t)FRAME_WIDTH / 2, 1889,
                        HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_MUTED, Alpha);
     } else {
-      const char *Select = !KbdReady ? "VOL + / -" : HaveKeys ? "[ ] / VOL" : "[ ]";
-      const char *Boot = !KbdReady ? "POWER" : HaveKeys ? "ENTER / PWR" : "ENTER";
+      const char *Select = !KbdReady ? UI_TEXT_FOR("音量 + / -", "VOL + / -") : HaveKeys ? "[ ] / VOL" : "[ ]";
+      const char *Boot = !KbdReady ? UI_TEXT_FOR("电源键", "POWER") : HaveKeys ? "ENTER / PWR" : "ENTER";
       const char *Pause = !KbdReady ? "VOL+ & VOL-" : HaveKeys ? "ESC / VOL+-" : "ESC";
-      const char *Toggle = Paused ? "RESUME" : "PAUSE";
+      const char *Language = KbdReady ? "L" : UI_TEXT_FOR("双音量键 1秒", "HOLD VOL+- 1S");
+      const char *SwitchTo = UI_TEXT_FOR("ENGLISH", "中文");
+      const char *Move = UI_TEXT_FOR("选择", "SELECT");
+      const char *Go = UI_TEXT_FOR("启动", "BOOT");
+      const char *Jump = UI_TEXT_FOR("跳转", "JUMP");
+      const char *Toggle = Paused ? UI_TEXT_FOR("继续", "RESUME") : UI_TEXT_FOR("暂停", "PAUSE");
       const char *Numbers = kKeyRangeLabels[CARD_COUNT];
-      int32_t TotalW = KeyHintWidth(Select, "SELECT") + KeyHintWidth(Boot, "BOOT") +
-                       KeyHintWidth(Pause, Toggle) + 2 * HINT_GAP;
-      if (KbdReady) TotalW += KeyHintWidth(Numbers, "JUMP") + HINT_GAP;
+      int32_t TotalW = KeyHintWidth(Select, Move) + KeyHintWidth(Boot, Go) +
+                       KeyHintWidth(Pause, Toggle) + KeyHintWidth(Language, SwitchTo) + 3 * HINT_GAP;
+      if (KbdReady) TotalW += KeyHintWidth(Numbers, Jump) + HINT_GAP;
       int32_t X = ((int32_t)FRAME_WIDTH - TotalW) / 2;
-      DrawKeyHintItem(&Cv, &X, Select, "SELECT", Alpha);
-      if (KbdReady) DrawKeyHintItem(&Cv, &X, Numbers, "JUMP", Alpha);
-      DrawKeyHintItem(&Cv, &X, Boot, "BOOT", Alpha);
+      DrawKeyHintItem(&Cv, &X, Select, Move, Alpha);
+      if (KbdReady) DrawKeyHintItem(&Cv, &X, Numbers, Jump, Alpha);
+      DrawKeyHintItem(&Cv, &X, Boot, Go, Alpha);
       DrawKeyHintItem(&Cv, &X, Pause, Toggle, Alpha);
+      DrawKeyHintItem(&Cv, &X, Language, SwitchTo, Alpha);
     }
   }
   if (PushHw) CopyBufRect(GET_HW_FB(), Back, Rx, Ry, Rw, Rh);
@@ -1100,7 +1163,7 @@ void PianoEarlyDrawSplash(const void *Fdt) {
   FillBgGradientRect(Hw, 0, 0, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT);
   UI_CANVAS Cv = { Hw, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
   DrawPianoMark(&Cv, (int32_t)FRAME_WIDTH / 2, 920, 255U);
-  DrawTextCentered(&Cv, "MULTIBOOT  STARTING", (int32_t)FRAME_WIDTH / 2, 1020,
+  DrawTextCentered(&Cv, UI_TEXT_FOR("正在启动 MULTIBOOT", "MULTIBOOT  STARTING"), (int32_t)FRAME_WIDTH / 2, 1020,
                    36, STROKE_SEMIBOLD(36), TRACK_WIDE, UI_TEXT, 255U);
   DirectFlushBar();
 }
@@ -1110,7 +1173,7 @@ void PianoEarlyShowError(const char *Message) {
   FillBgGradientRect(Hw, 600, 1628, 2000, 150);
   UI_CANVAS Cv = { Hw, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
   DrawPill(&Cv, 860, 1636, 1480, 76, 38, 0x261218U, 255U, 2, 0x7F1D1DU, 255U);
-  DrawTextCentered(&Cv, Message ? Message : "BOOT LOAD FAILED",
+  DrawTextCentered(&Cv, Message ? Message : UI_TEXT_FOR("启动失败", "BOOT LOAD FAILED"),
                    (int32_t)FRAME_WIDTH / 2, 1660, 28, STROKE_MEDIUM(28), TRACK_NORMAL, 0xFCA5A5U, 255U);
   DirectFlushBar();
 }
@@ -1213,14 +1276,9 @@ void PianoEarlyPreviewEntrance(unsigned Entry, int KbdState, uint32_t ElapMs) {
 }
 #endif
 
-/* ============================================================================
- * Host-Exported Preview Renderers (Exact Same Pipeline as Real Device!)
- * ============================================================================ */
-void PianoEarlyRenderPreviewMeta(const PIANO_MULTI_META *Meta, uint32_t HiddenMask,
-                                 unsigned DefaultEntryIdx, unsigned Seconds,
-                                 unsigned Permille, int KbdState, int Paused, int Launching) {
-  ConfigureLayoutFromMeta(Meta, HiddenMask);
-  unsigned ActiveSlot = EntryIdxToSlot(DefaultEntryIdx);
+/* A full repaint also refreshes the cached translated captions on each card. */
+static void RenderChooserFrame(unsigned ActiveSlot, unsigned Seconds, unsigned Permille,
+                               int KbdState, int HaveKeys, int Paused, int Launching) {
   DrawStaticBackgroundAndHeader(GET_BACKBUF());
   for (unsigned I = 0; I < CARD_COUNT; ++I) {
     BakeCardSprite(I, 0);
@@ -1232,9 +1290,18 @@ void PianoEarlyRenderPreviewMeta(const PIANO_MULTI_META *Meta, uint32_t HiddenMa
   }
   DrawCountdownText(ActiveSlot, Seconds, Paused, Launching, 0);
   DrawProgressBar(Paused && !Launching ? UI_PAUSED : UI_PRIMARY, Paused || Launching ? 1000U : Permille, 0);
-  DrawFooterHints(KbdState == PIANO_POGO_STATE_READY, 1, Paused, 0);
+  DrawFooterHints(KbdState == PIANO_POGO_STATE_READY, HaveKeys, Paused, 0);
   CopyBufRect(GET_HW_FB(), GET_BACKBUF(), 0, 0, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT);
 }
+
+#ifdef PIANO_HOST_FRAME_PTR
+void PianoEarlyRenderPreviewMeta(const PIANO_MULTI_META *Meta, uint32_t HiddenMask,
+                                 unsigned DefaultEntryIdx, unsigned Seconds,
+                                 unsigned Permille, int KbdState, int Paused, int Launching) {
+  ConfigureLayoutFromMeta(Meta, HiddenMask);
+  RenderChooserFrame(EntryIdxToSlot(DefaultEntryIdx), Seconds, Permille, KbdState, 1, Paused, Launching);
+}
+#endif
 
 unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
                           uint32_t HiddenMask, unsigned DefaultEntryIdx,
@@ -1392,10 +1459,8 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
   uint64_t LastKeyPoll = StartTick;
   uint64_t LastFrame   = StartTick;
   uint64_t PowerDown   = 0;
-  uint64_t RepeatTick  = 0;
-  uint8_t  RepeatKey   = 0;
-  unsigned Samples     = 0;
-  int      ChordLatch  = 0;
+  PIANO_MENU_KEYS Volume = {0};
+  unsigned Samples = 0;
   int      ExtendedKbd = (Pogo.State == PIANO_POGO_STATE_READY);
   int      Confirmed   = 0;
 
@@ -1416,6 +1481,7 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
     int NeedSelect = 0;
     unsigned NewSlot = ActiveSlot;
     int TogglePause = 0;
+    int ToggleLanguage = 0;
 
     /* A. Poll async Nanosic WN8030 magnetic keyboard (consume any intro key first) */
     unsigned PogoEv = PendingPogoEv;
@@ -1442,6 +1508,7 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
     else if (PogoEv == PIANO_POGO_EV_SLOT3 && CARD_COUNT > 3U){ NewSlot = 3U; NeedSelect = 1; }
     else if (PogoEv == PIANO_POGO_EV_SLOT4 && CARD_COUNT > 4U){ NewSlot = 4U; NeedSelect = 1; }
     else if (PogoEv == PIANO_POGO_EV_SLOT5 && CARD_COUNT > 5U){ NewSlot = 5U; NeedSelect = 1; }
+    else if (PogoEv == PIANO_POGO_EV_LANGUAGE) { ToggleLanguage = 1; }
     else if (PogoEv == PIANO_POGO_EV_PAUSE){ TogglePause = 1; }
     else if (PogoEv == PIANO_POGO_EV_CONFIRM) { Confirmed = 1; break; }
 
@@ -1457,43 +1524,40 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
           Samples = 1;
         } else {
           if (Samples < 2) ++Samples;
-          if (Samples >= 2 && Stable != NowKey) {
-            uint8_t Pressed  = (uint8_t)(NowKey & (uint8_t)~Stable);
-            uint8_t Released = (uint8_t)(Stable & (uint8_t)~NowKey);
-            uint8_t BothVol  = PIANO_EARLY_KEY_UP | PIANO_EARLY_KEY_DOWN;
-
-            if ((NowKey & BothVol) == BothVol) {
-              if (!ChordLatch) { ChordLatch = 1; TogglePause = 1; }
-              RepeatKey = 0;
-            } else {
-              if ((NowKey & BothVol) == 0U) ChordLatch = 0;
-              if (!(NowKey & PIANO_EARLY_KEY_POWER) && !ChordLatch) {
-                if (Pressed & PIANO_EARLY_KEY_UP) {
-                  NewSlot = (ActiveSlot + CARD_COUNT - 1U) % CARD_COUNT; NeedSelect = 1;
-                  RepeatKey = PIANO_EARLY_KEY_UP; RepeatTick = Now + (Freq * 380ULL) / 1000ULL;
-                } else if (Pressed & PIANO_EARLY_KEY_DOWN) {
-                  NewSlot = (ActiveSlot + 1U) % CARD_COUNT; NeedSelect = 1;
-                  RepeatKey = PIANO_EARLY_KEY_DOWN; RepeatTick = Now + (Freq * 380ULL) / 1000ULL;
-                }
-                if (Released & RepeatKey) RepeatKey = 0;
-              }
+          if (Samples >= 2) {
+            uint8_t Pressed = (uint8_t)(NowKey & ~Stable);
+            uint8_t Released = (uint8_t)(Stable & ~NowKey);
+            unsigned Event = PianoMenuVolumeEvent(&Volume, Stable, NowKey, Now, Freq);
+            if (Event == PIANO_POGO_EV_LANGUAGE) ToggleLanguage = 1;
+            else if (Event == PIANO_POGO_EV_PAUSE) TogglePause = 1;
+            else if (Event == PIANO_POGO_EV_PREV || Event == PIANO_POGO_EV_NEXT) {
+              NewSlot = (ActiveSlot + (Event == PIANO_POGO_EV_NEXT ? 1U : CARD_COUNT - 1U)) % CARD_COUNT;
+              NeedSelect = 1;
             }
+            /* A chord close to timeout must have time to finish. */
+            if (!Paused && (Volume.Chord == CHORD_HELD || (Volume.Single && !Volume.Repeating)) &&
+                Deadline < Volume.Next + Freq / 5U)
+              Deadline = Volume.Next + Freq / 5U;
             if (Pressed & PIANO_EARLY_KEY_POWER) PowerDown = Now;
-            if ((Released & PIANO_EARLY_KEY_POWER) && PowerDown &&
-                (Now - PowerDown < Freq) && !(NowKey & BothVol)) {
+            if (NowKey & (PIANO_EARLY_KEY_UP | PIANO_EARLY_KEY_DOWN)) PowerDown = 0;
+            if ((Released & PIANO_EARLY_KEY_POWER) && PowerDown && Now - PowerDown < Freq) {
               Confirmed = 1;
               break;
             }
             Stable = NowKey;
-          } else if (RepeatKey && (Stable & RepeatKey) && Now >= RepeatTick) {
-            NewSlot = (RepeatKey == PIANO_EARLY_KEY_UP)
-                        ? ((ActiveSlot + CARD_COUNT - 1U) % CARD_COUNT)
-                        : ((ActiveSlot + 1U) % CARD_COUNT);
-            NeedSelect = 1;
-            RepeatTick = Now + (Freq * 170ULL) / 1000ULL;
           }
         }
       }
+    }
+
+    if (ToggleLanguage) {
+      PianoEarlySetMenuEnglish(!PianoEarlyMenuEnglish());
+      Animating = 0;
+      for (unsigned I = 0; I < CARD_COUNT; ++I) CurFocus[I] = I == ActiveSlot ? 255U : 0U;
+      ShownSec = BOOT_TIMEOUT_SEC;
+      RenderChooserFrame(ActiveSlot, ShownSec, 1000U, LastKbdState, HaveKeys, Paused, 0);
+      if (!Paused) Deadline = PianoEarlyCounter() + TimeoutSpan;
+      continue;
     }
 
     /* C. Apply Pause toggle */

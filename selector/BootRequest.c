@@ -18,6 +18,21 @@ uint32_t PianoBootRequestCrc32(const void *Record) {
   return ~Crc;
 }
 
+/* A stale or damaged preference must never invalidate a boot request. Bind
+ * the marker to its page by copying the CRC of the validated record. */
+uint32_t PianoBootPageLanguage(const uint8_t *Page) {
+  return Le32(Page + 64) == 0x4E454D50U && Le32(Page + 68) == Le32(Page + 36)
+           ? PIANO_BOOT_SETTING_ENGLISH : 0U;
+}
+
+void PianoBootPageSetLanguage(uint8_t *Page, uint32_t Settings) {
+  int English = (Settings & PIANO_BOOT_SETTING_ENGLISH) != 0;
+  for (unsigned I = 0; I < 4; ++I) {
+    Page[64 + I] = English ? (uint8_t)"PMEN"[I] : 0;
+    Page[68 + I] = English ? Page[36 + I] : 0;
+  }
+}
+
 static int Valid(const uint8_t *P, const uint8_t Generation[16], unsigned MaxTarget,
                  uint64_t *Sequence, unsigned *Target, uint32_t *HiddenMask, uint32_t *Flags) {
   static const uint8_t Magic[16] = "PIANO-NEXTv1\0\0\0";
@@ -81,7 +96,7 @@ void PianoBootRequestReadFull(const void *Pages, const uint8_t Generation[16],
   }
   if (TargetOut) *TargetOut = Target[Pick];
   if (HiddenMaskOut) *HiddenMaskOut = Hidden[Pick] & ValidMask;
-  if (FlagsOut) *FlagsOut = Flags[Pick] & PIANO_BOOT_REQ_FLAG_MASK;
+  if (FlagsOut) *FlagsOut = Flags[Pick] | PianoBootPageLanguage(P + Pick * PIANO_BOOT_REQUEST_PAGE_BYTES);
 }
 
 void PianoBootRequestReadForCount(const void *Pages, const uint8_t Generation[16],

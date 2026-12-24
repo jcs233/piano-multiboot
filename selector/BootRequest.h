@@ -26,9 +26,16 @@
 #define PIANO_BOOT_REQ_FLAG_USB_CHARGER (1U << 0)
 #define PIANO_BOOT_REQ_FLAG_MASK        PIANO_BOOT_REQ_FLAG_USB_CHARGER
 
+/* The optional PMEN extension lives outside the 64-byte record. Never put
+ * this in-memory setting in RequestFlags: older selectors reject unknown bits. */
+#define PIANO_BOOT_SETTING_ENGLISH (1U << 1)
+#define PIANO_BOOT_SETTINGS_MASK (PIANO_BOOT_REQ_FLAG_MASK | PIANO_BOOT_SETTING_ENGLISH)
+uint32_t PianoBootPageLanguage(const uint8_t *Page);
+void PianoBootPageSetLanguage(uint8_t *Page, uint32_t Settings);
+
 /* Reads one 64-byte record; its stored CRC field at 36 is treated as zero. */
 uint32_t PianoBootRequestCrc32(const void *Record);
-/* Reads target, hidden_mask and request_flags from the 8 KiB ping-pong pages,
+/* Reads target, hidden_mask and settings (request_flags + optional language) from the 8 KiB ping-pong pages,
  * rejecting any page whose target exceeds EntryCount (1..PIANO_BOOT_REQUEST_MAX)
  * so a corrupted/stale page never shadows the other valid ping-pong page. */
 void PianoBootRequestReadFull(const void *Pages, const uint8_t Generation[16],

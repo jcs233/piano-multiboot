@@ -20,6 +20,9 @@ const I18N = {
     bootCapLbl: 'BOOT 分区空间',
     bootTitle: '默认启动项',
     setupTitle: '引导设置',
+    menuLangTitle: '开机选单语言',
+    menuLangNote: '保存后生效。开机时长按双音量键 1 秒或按 L 可临时切换。',
+    menuLangSync: '请先同步引导组件，再设置选单语言。',
     bootSub: '选择下次开机进入的系统或选单',
     bootVolHint: '开机标志出现后，按任一音量键可进入多系统选单。',
     usbChargerTitle: '关机插电充电',
@@ -213,6 +216,9 @@ const I18N = {
     bootCapLbl: 'BOOT storage',
     bootTitle: 'Default boot option',
     setupTitle: 'Boot setup',
+    menuLangTitle: 'Boot menu language',
+    menuLangNote: 'Save to apply. At startup, hold both volume keys for 1 second or press L to switch for that boot.',
+    menuLangSync: 'Sync boot components before setting the menu language.',
     bootSub: 'Choose what opens at startup.',
     bootVolHint: 'Press any volume key after the boot logo appears to enter the multi-boot menu',
     usbChargerTitle: 'Charge while powered off',
@@ -418,6 +424,7 @@ let activePage = 'boot'; /* 'boot' (default) | 'entries' */
 let cbCounter = 0;
 let curStatus = null;
 let statusError = '';
+let pendingMenuLang = null;
 let selectedTarget = 'menu'; /* 'menu' or 'entry:0'..'entry:5' */
 let busy = false;
 let deepLoading = false;
@@ -591,7 +598,23 @@ function targetName(st, key) {
   return entry ? entry.name : String(st.target_name || '–').toUpperCase();
 }
 
+function renderMenuLanguage(st) {
+  const available = st && st.wrapped && installedEntries(st).length > 0;
+  $('menu-lang-row').classList.toggle('hidden', !available);
+  const synced = available && st.same_selector === true;
+  if (!synced || pendingMenuLang === st.menu_lang) pendingMenuLang = null;
+  if (!available) return;
+  const current = pendingMenuLang || st.menu_lang || 'zh';
+  $('menu-lang-note').textContent = t(synced ? 'menuLangNote' : 'menuLangSync');
+  $('menu-lang-draft').classList.toggle('hidden', !pendingMenuLang);
+  document.querySelectorAll('[data-menu-lang]').forEach((button) => {
+    button.setAttribute('aria-pressed', String(synced && button.dataset.menuLang === current));
+    button.disabled = busy || !synced;
+  });
+}
+
 function renderBootModes(st) {
+  renderMenuLanguage(st);
   const grid = $('mode-grid');
   const hadFocus = grid.contains(document.activeElement);
   grid.innerHTML = '';
@@ -1133,6 +1156,7 @@ function applyRequestDelta(res, preserveChoice = false) {
   if (typeof res.sequence === 'number') curStatus.sequence = res.sequence;
   if (typeof res.hidden_mask === 'number') curStatus.hidden_mask = res.hidden_mask;
   if (typeof res.usb_charger_mode === 'boolean') curStatus.usb_charger_mode = res.usb_charger_mode;
+  if (res.menu_lang === 'zh' || res.menu_lang === 'en') curStatus.menu_lang = res.menu_lang;
   if (Array.isArray(res.entries) && res.entries.length > 0) curStatus.entries = res.entries;
   if (!preserveChoice) selectedTarget = savedTarget(curStatus);
 }
@@ -1184,6 +1208,7 @@ function applyHeavyDelta(res, action) {
   if (typeof res.entry_count === 'number') curStatus.entry_count = res.entry_count;
   if (typeof res.hidden_mask === 'number') curStatus.hidden_mask = res.hidden_mask;
   if (typeof res.usb_charger_mode === 'boolean') curStatus.usb_charger_mode = res.usb_charger_mode;
+  if (res.menu_lang === 'zh' || res.menu_lang === 'en') curStatus.menu_lang = res.menu_lang;
   if (typeof res.target === 'number') {
     curStatus.target = res.target;
     selectedTarget = savedTarget(curStatus);
@@ -1676,6 +1701,7 @@ async function refresh(useFastFirst = true) {
       st.target_name = curStatus.target_name;
       st.hidden_mask = curStatus.hidden_mask;
       st.usb_charger_mode = curStatus.usb_charger_mode;
+      st.menu_lang = curStatus.menu_lang;
       if (Array.isArray(st.entries)) {
         const hm = Number(st.hidden_mask || 0);
         st.entries.forEach((e) => {
@@ -1686,6 +1712,7 @@ async function refresh(useFastFirst = true) {
     // Keep a pending choice across a background verification of the same BOOT.
     const keepChoice = curStatus && curStatus.wrapped && st && st.wrapped &&
       curStatus.generation === st.generation && selectedTarget !== savedTarget(curStatus);
+    if (!curStatus || !st || curStatus.generation !== st.generation) pendingMenuLang = null;
     curStatus = st;
     if (!keepChoice) selectedTarget = st && st.wrapped ? savedTarget(st) : 'menu';
   } catch (e) {
@@ -1816,10 +1843,17 @@ document.addEventListener('DOMContentLoaded', () => {
   $('btn-lang').addEventListener('click', () => { lang = lang === 'zh' ? 'en' : 'zh'; applyI18n(); });
   $('btn-refresh').addEventListener('click', () => { showToast(''); refresh(false); });
 
+  document.querySelectorAll('[data-menu-lang]').forEach((button) => {
+    button.addEventListener('click', () => {
+      pendingMenuLang = button.dataset.menuLang;
+      renderMenuLanguage(curStatus);
+    });
+  });
+
   $('btn-save').addEventListener('click', async () => {
     setBusy(true);
     try {
-      const res = await execAction('switch', selectedTarget);
+      const res = await execAction('switch', selectedTarget, pendingMenuLang);
       applyRequestDelta(res);
       showToast(t('savedOk'), 'ok');
       if (curStatus && curStatus.other_wrapped) refresh(false);
@@ -1836,15 +1870,17 @@ document.addEventListener('DOMContentLoaded', () => {
     const target = selectedTarget;
     const generation = curStatus.generation;
     const name = targetName(curStatus, target);
-    openConfirm(t('rebootTitle'), fmt('rebootBody', { name }), async () => {
-      if (!curStatus || !curStatus.wrapped || curStatus.generation !== generation || selectedTarget !== target) {
+    const menuLang = pendingMenuLang;
+    const note = menuLang ? '\n' + t('menuLangTitle') + ' · ' + (menuLang === 'en' ? 'English' : '简体中文') : '';
+    openConfirm(t('rebootTitle'), fmt('rebootBody', { name }) + note, async () => {
+      if (!curStatus || !curStatus.wrapped || curStatus.generation !== generation || selectedTarget !== target || pendingMenuLang !== menuLang) {
         showToast(t('targetChanged'), 'err');
         return;
       }
       setBusy(true);
       showToast(t('rebooting'), 'ok');
       try {
-        await execAction('switch-reboot', target);
+        await execAction('switch-reboot', target, menuLang);
       } catch (e) {
         showToast(e.message || t('failed'), 'err');
         setBusy(false);

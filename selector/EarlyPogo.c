@@ -132,6 +132,7 @@ static unsigned MapHidUsageToEvent(uint8_t U) {
     case 0x50U: case 0x52U: case 0x04U: return PIANO_POGO_EV_PREV;    /* Left / Up / A */
     case 0x4FU: case 0x51U: case 0x2BU: case 0x07U: return PIANO_POGO_EV_NEXT; /* Right / Down / Tab / D */
     case 0x28U: case 0x58U: case 0x2CU: return PIANO_POGO_EV_CONFIRM; /* Enter / KP Enter / Space */
+    case 0x0FU: return PIANO_POGO_EV_LANGUAGE;                        /* L */
     case 0x29U: case 0x13U: return PIANO_POGO_EV_PAUSE;               /* Esc / P */
     case 0x1EU: case 0x59U: return PIANO_POGO_EV_SLOT0;               /* 1 */
     case 0x1FU: case 0x5AU: return PIANO_POGO_EV_SLOT1;               /* 2 */

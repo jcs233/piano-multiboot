@@ -304,7 +304,7 @@ uint64_t PianoAuxPrepare(const PIANO_BOOT_ENTRY *Entry, const void *AblFdt,
 
   PianoAuxTryEnableMmu(H, (uint64_t)(uintptr_t)AblFdt, ImageBase);
 
-  PianoEarlyStatus("STARTING WINDOWS", 100);
+  PianoEarlyStatus(PianoEarlyMenuEnglish() ? "STARTING WINDOWS" : "正在启动 WINDOWS", 100);
 
   int Rc = PianoAuxPrepareBuffers(
     KernelLz4, (size_t)Entry->Param1, (size_t)Entry->Param2,
@@ -318,7 +318,7 @@ uint64_t PianoAuxPrepare(const PIANO_BOOT_ENTRY *Entry, const void *AblFdt,
   );
   if (Rc != 0) {
     PianoAuxDisableMmuOnError(H, SelectorStart, SelectorBytes);
-    PianoEarlyShowError("WINDOWS LOAD FAILED");
+    PianoEarlyShowError(PianoEarlyMenuEnglish() ? "WINDOWS LOAD FAILED" : "WINDOWS 启动失败");
     return 0;
   }
 

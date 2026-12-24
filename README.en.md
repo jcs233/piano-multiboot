@@ -18,11 +18,18 @@ This fork of [SKI-NIGHT/piano-multiboot](https://github.com/SKI-NIGHT/piano-mult
 
 | Boot settings | Pre-UEFI chooser |
 | --- | --- |
-| ![Boot settings](docs/screenshots/web-boot.png) | ![Boot menu](docs/screenshots/selector.png) |
+| ![Boot settings](docs/screenshots/web-boot.png) | ![Boot menu](docs/screenshots/selector-en.png) |
 
 [Dark entry manager](docs/screenshots/web-entries.png) · [Narrow layout](docs/screenshots/web-mobile.png) · The WebUI previews use simulated data. The chooser preview comes from the host framebuffer renderer.
 
-The status card shows the saved default. Selecting a different option marks it as unsaved. **Save & Reboot** shows the target for confirmation. In the boot menu, use the volume keys to select, tap Power to start, or press both volume keys to pause or resume. With a keyboard, use arrows or number keys to select, `Enter` to start and `Esc` to pause or resume.
+The status card shows the saved default. Selecting a different option marks it as unsaved. **Save & Reboot** shows the target for confirmation. In the boot menu, use the volume keys to select, tap Power to start, or briefly press and release both volume keys to pause or resume. With a keyboard, use arrows or number keys to select, `Enter` to start and `Esc` to pause or resume.
+
+### Boot menu language
+
+- **Save a default** in WebUI under **Boot → Boot menu language**. Select **简体中文** (Simplified Chinese, the default) or **English**, then tap **Save**. The top-right language button changes only the WebUI.
+- **Switch for one boot** by holding both volume keys together for one second in the chooser or pressing `L` on the keyboard. The selection stays in place. A running countdown restarts at five seconds and a paused countdown stays paused. [View Chinese menu](docs/screenshots/selector.png)
+- **Upgrading** from an older selector? If the language controls are disabled after installing this module, use **Sync boot components** to update the active slot's `selector.bin`.
+- **Offline** with this fork's bilingual selector, use `--menu-lang zh` or `--menu-lang en` with `install` or `switch`. For example, `python3 tools/piano_multiboot_offline.py switch -i boot_mb.img -o boot_en.img --menu-lang en`.
 
 > [!IMPORTANT]
 > **Attribution & Special Thanks — Project SunUEFI**

@@ -30,7 +30,7 @@ async function test(browser) {
     const state = window.device = {
       wrapped: true, generation: 'g1', sequence: 1, slot: '_a', target: 0, target_name: 'menu',
       entries, kernel_matches_running: true, same_entries: true, same_selector: true, same_pogo: true,
-      usb_charger_mode: true, boot_used_bytes: 72440000, boot_max_bytes: 100663296,
+      usb_charger_mode: true, menu_lang: 'zh', boot_used_bytes: 72440000, boot_max_bytes: 100663296,
       config_entries: entries.slice(1).map(e => ({ ...e, source_label: e.id === 1 ? 'AuxiliaryOS.img' : 'SunUEFI.uefi' })),
     };
     window.calls = [];
@@ -41,7 +41,13 @@ async function test(browser) {
       if (action === 'fast-status') reply({ ...state, needs_deep_check: true });
       else if (action === 'quick-status' && !window.finishCheck) window.finishCheck = () => reply(state);
       else if (action === 'quick-status') reply(state);
-      else if (action === 'switch') { state.target = 2; state.target_name = 'windows'; reply(state); }
+      else if (action === 'switch') {
+        state.target = 2;
+        state.target_name = 'windows';
+        const pref = cmd.match(/'(zh|en)'$/);
+        if (pref) state.menu_lang = pref[1];
+        reply(state);
+      }
       else if (action === 'set-usb-charger') { state.usb_charger_mode = false; reply(state); }
       else if (action === 'browse-dir') reply({ files: [{ name: 'Demo.uefi', path: '/sdcard/Download/Demo.uefi', bytes: 102400 }] });
       else if (action === 'inspect-uefi') reply({ valid: true, source_format: 'uefi', suggested_name: 'DEMO', file_bytes: 102400 });
@@ -57,21 +63,30 @@ async function test(browser) {
   await page.waitForSelector('#status-sync-lbl', { state: 'hidden' });
   assert.equal(await selected(), 'entry:0');
   await page.click('[data-target=menu]');
+  const selectedLanguage = () => page.getAttribute('[data-menu-lang][aria-pressed=true]', 'data-menu-lang');
+  assert.equal(await selectedLanguage(), 'zh');
   await shot('web-boot');
+  await page.click('[data-menu-lang=en]');
+  assert(await page.isVisible('#menu-lang-draft'));
+  assert.equal(await page.evaluate(() => calls.length), 2);
   await page.click('[data-target="entry:1"]');
   await page.click('#chk-usb-charger');
   await page.waitForSelector('#toast.ok');
   assert.equal(await selected(), 'entry:1');
+  assert.equal(await selectedLanguage(), 'en');
   await page.click('#btn-reboot');
+  assert.match(await page.innerText('#modal-body'), /English/);
   assert.match(await page.innerText('#modal-body'), /WINDOWS/);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(380); // Touch-through guard on closing sheets.
   assert.equal(await page.evaluate(() => calls.some(c => c.includes('switch-reboot'))), false);
   await page.click('#btn-save');
   await page.waitForFunction(() => document.getElementById('chip-route').textContent === 'WINDOWS');
-  assert.match(await page.evaluate(() => calls.at(-1)), /switch 'entry:1'$/);
+  assert.match(await page.evaluate(() => calls.at(-1)), /switch 'entry:1' 'en'$/);
+  assert.equal(await page.isVisible('#menu-lang-draft'), false);
   await page.click('#btn-refresh');
   await page.waitForSelector('#btn-refresh:enabled');
+  assert.equal(await selectedLanguage(), 'en');
   await page.click('#tab-entries');
   await page.emulateMedia({ colorScheme: 'dark' });
   await shot('web-entries');
@@ -107,10 +122,16 @@ async function test(browser) {
     assert(await page.isDisabled('#btn-add-entry'));
     await page.click('#tab-boot');
   }
-  await page.evaluate(() => Object.assign(device, { wrapped: false, ota_state: 'not_installed', entries: [], config_entries: [] }));
+  await page.evaluate(() => { device.same_selector = false; });
+  await page.click('#btn-refresh');
+  await page.waitForSelector('#btn-refresh:enabled');
+  assert(await page.isDisabled('[data-menu-lang=en]'));
+  assert(await page.isDisabled('[data-menu-lang=zh]'));
+  await page.evaluate(() => Object.assign(device, { same_selector: true, wrapped: false, ota_state: 'not_installed', entries: [], config_entries: [] }));
   await page.click('#btn-refresh');
   await page.waitForSelector('.mode-empty');
   assert.equal(await page.isVisible('#btn-save'), false);
+  assert.equal(await page.isVisible('#menu-lang-row'), false);
   await shot('web-stock');
   assert.equal(await page.isVisible('#btn-ota-action'), false);
   await page.click('.mode-empty button');

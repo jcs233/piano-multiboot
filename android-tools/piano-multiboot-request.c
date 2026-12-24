@@ -298,7 +298,7 @@ int main(int argc, char **argv) {
          "  [--payload-dir DIR]\n"
          "  [--target menu|entry:0..5|<entry-name>]\n"
          "  [--hidden-mask MASK] [--hide ENTRY_IDX] [--show ENTRY_IDX]\n"
-         "  [--usb-charger 0|1]\n"
+         "  [--usb-charger 0|1] [--menu-lang zh|en]\n"
          "  [--expect-generation HEX32]");
     return 0;
   }
@@ -310,7 +310,7 @@ int main(int argc, char **argv) {
   int have_hidden_mask = 0;
   uint32_t set_hidden_mask = 0;
   uint32_t hide_bits = 0, show_bits = 0;
-  int usb_charger_arg = -1;
+  int usb_charger_arg = -1, menu_english = -1;
 
   for (int i = 2; i < argc; ++i) {
     if (!strcmp(argv[i], "--device") && i + 1 < argc) path = argv[++i];
@@ -328,6 +328,11 @@ int main(int argc, char **argv) {
       unsigned long idx = strtoul(argv[++i], NULL, 10);
       if (idx >= PIANO_MAX_ENTRIES) return fail("--show requires entry index 0..5");
       show_bits |= (1u << idx);
+    } else if (!strcmp(argv[i], "--menu-lang") && i + 1 < argc) {
+      const char *v = argv[++i];
+      if (!strcmp(v, "zh")) menu_english = 0;
+      else if (!strcmp(v, "en")) menu_english = 1;
+      else return fail("--menu-lang requires zh or en");
     } else if (!strcmp(argv[i], "--usb-charger") && i + 1 < argc) {
       const char *v = argv[++i];
       if (!strcmp(v, "1") || !strcmp(v, "true")) usb_charger_arg = 1;
@@ -351,8 +356,9 @@ int main(int argc, char **argv) {
     return fail("BOOT is not wrapped with PIANO-MULTIv2");
   }
   int have_payload_cmp = 0, same_selector = 0, same_pogo = 0;
-  if (payload_dir && !writing) {
+  if (payload_dir && (!writing || menu_english >= 0)) {
     check_payload_match(fd, &meta, meta_off, kbytes, payload_dir, &same_selector, &same_pogo);
+    if (writing && !same_selector) { close(fd); return fail("sync selector before changing menu language"); }
     have_payload_cmp = 1;
   }
   const unsigned char *gen = meta.BundleSha256;
@@ -380,7 +386,7 @@ int main(int argc, char **argv) {
   uint64_t sequence = recs[current].sequence;
   uint32_t chosen = recs[current].target;
   uint32_t hidden = recs[current].hidden_mask & ((1u << meta.EntryCount) - 1u) & ~1u;
-  uint32_t flags = recs[current].flags & PIANO_BOOT_REQ_FLAG_MASK;
+  uint32_t flags = recs[current].flags | PianoBootPageLanguage(recs[current].page);
   int rc = 0;
 
   if (writing) {
@@ -398,7 +404,9 @@ int main(int argc, char **argv) {
     uint32_t new_flags = flags;
     if (usb_charger_arg == 1) new_flags |= PIANO_BOOT_REQ_FLAG_USB_CHARGER;
     else if (usb_charger_arg == 0) new_flags &= ~PIANO_BOOT_REQ_FLAG_USB_CHARGER;
-    new_flags &= PIANO_BOOT_REQ_FLAG_MASK;
+    if (menu_english == 1) new_flags |= PIANO_BOOT_SETTING_ENGLISH;
+    else if (menu_english == 0) new_flags &= ~PIANO_BOOT_SETTING_ENGLISH;
+    uint32_t wire_flags = new_flags & PIANO_BOOT_REQ_FLAG_MASK;
 
     if (sequence == UINT64_MAX) { close(fd); return fail("sequence exhausted"); }
     unsigned page = !recs[0].valid ? 0u : !recs[1].valid ? 1u : (recs[0].sequence <= recs[1].sequence ? 0u : 1u);
@@ -408,14 +416,15 @@ int main(int argc, char **argv) {
     memcpy(expected, recs[page].page, PAGE);
     memset(expected, 0, 64);
     memcpy(expected, request_magic, 16);
-    put32(expected + 16, new_flags ? 3u : 2u);
+    put32(expected + 16, wire_flags ? 3u : 2u);
     put32(expected + 20, 64u);
     put64(expected + 24, sequence + 1u);
     put32(expected + 32, new_target);
     memcpy(expected + 40, gen, 16);
     put32(expected + 56, new_hidden);
-    put32(expected + 60, new_flags);
+    put32(expected + 60, wire_flags);
     put32(expected + 36, PianoBootRequestCrc32(expected));
+    PianoBootPageSetLanguage(expected, new_flags);
 
     int ro = 0, restore_ro = 0;
     if (S_ISBLK(info.st_mode)) {
@@ -460,11 +469,11 @@ int main(int argc, char **argv) {
     for (unsigned i = 0; i < 16; ++i) snprintf(gen_hex + i * 2, 3, "%02x", gen[i]);
     target_to_lower_name(chosen, &meta, tname);
     printf("{\"wrapped\":true,\"format\":\"PIANO-MULTIv2\",\"entry_count\":%u,"
-           "\"hidden_mask\":%u,\"usb_charger_mode\":%s,\"target\":%u,\"target_name\":\"%s\","
+           "\"hidden_mask\":%u,\"usb_charger_mode\":%s,\"menu_lang\":\"%s\",\"target\":%u,\"target_name\":\"%s\","
            "\"sequence\":%" PRIu64 ",\"request_pages_offset\":%" PRIu64 ",\"container_bytes\":%" PRIu64
            ",\"generation\":\"%s\"",
            meta.EntryCount, hidden, (flags & PIANO_BOOT_REQ_FLAG_USB_CHARGER) ? "true" : "false",
-           chosen, tname, sequence, offset, meta.ContainerBytes, gen_hex);
+           (flags & PIANO_BOOT_SETTING_ENGLISH) ? "en" : "zh", chosen, tname, sequence, offset, meta.ContainerBytes, gen_hex);
     if (have_payload_cmp) {
       printf(",\"same_selector\":%s,\"same_pogo\":%s,\"same_core\":%s",
              same_selector ? "true" : "false",

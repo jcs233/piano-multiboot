@@ -602,6 +602,7 @@ static void make_request_page_v2(unsigned char page[PAGE], const uint8_t gen[16]
   put32(page + 56, hidden_mask & ~1u);
   put32(page + 60, rf);
   put32(page + 36, PianoBootRequestCrc32(page));
+  PianoBootPageSetLanguage(page, request_flags);
 }
 
 static void add_unsigned_avb(unsigned char *out, uint64_t orig_end, const unsigned char *stock, const struct avb_info *avb) {
@@ -949,7 +950,7 @@ static int resolve_target_for_bundle(const char *arg, const struct payload_bundl
 static struct blob build_multiv2_boot(const unsigned char *stock, const struct payload_bundle_v2 *pb,
                                       int have_target, uint32_t target,
                                       int have_hidden, uint32_t hidden_mask,
-                                      int opt_usb_charger,
+                                      int opt_usb_charger, int opt_menu_english,
                                       const unsigned char *saved_req, int have_saved_req,
                                       const PIANO_MULTI_META *previous,
                                       const uint8_t (*prev_payload_sha)[32],
@@ -1039,7 +1040,7 @@ static struct blob build_multiv2_boot(const unsigned char *stock, const struct p
     uint32_t prev_t = 0, prev_h = 0, prev_f = 0;
     PianoBootRequestReadFull(saved_req, previous->BundleSha256, previous->EntryCount, &prev_t, &prev_h, &prev_f);
     if (prev_t == 1u) init_t = 1u;
-    init_f = prev_f & PIANO_BOOT_REQ_FLAG_MASK;
+    init_f = prev_f & PIANO_BOOT_SETTINGS_MASK;
     for (uint32_t old_id = 1; old_id < previous->EntryCount; ++old_id) {
       uint32_t matched = 0u;
       for (uint32_t new_id = 1; new_id < entry_count; ++new_id) {
@@ -1071,7 +1072,8 @@ static struct blob build_multiv2_boot(const unsigned char *stock, const struct p
   if (have_hidden) init_h = hidden_mask & valid_hmask;
   if (opt_usb_charger == 1) init_f |= PIANO_BOOT_REQ_FLAG_USB_CHARGER;
   else if (opt_usb_charger == 0) init_f &= ~PIANO_BOOT_REQ_FLAG_USB_CHARGER;
-  init_f &= PIANO_BOOT_REQ_FLAG_MASK;
+  if (opt_menu_english == 1) init_f |= PIANO_BOOT_SETTING_ENGLISH;
+  else if (opt_menu_english == 0) init_f &= ~PIANO_BOOT_SETTING_ENGLISH;
 
   unsigned char rp[PAGE];
   make_request_page_v2(rp, pb->bundle_sha, (init_t || init_h || init_f) ? 1u : 0u, init_t, init_h, init_f);
@@ -1230,6 +1232,7 @@ int main(int argc, char **argv) {
          "  --windows-menu-seconds N  show AuxiliaryOS menu for 0..60 seconds before direct boot\n"
          "  --target menu|entry:0..5|<name>   set initial boot target\n"
          "  --hidden-mask MASK      set initial hidden bitmask\n"
+         "  --menu-lang zh|en       default Pre-UEFI chooser language\n"
          "  --usb-charger 0|1       force off-mode charging on cold USB charger wakeup\n"
          "  --output FILE | --execute\n"
          "  --require-running-kernel [--expect-kernel-banner STR]");
@@ -1246,7 +1249,7 @@ int main(int argc, char **argv) {
   const char *in_file = NULL, *opt_name = NULL, *opt_icon = NULL, *opt_accent = NULL;
   int execute = 0, require_running = 0, direct_windows = -1, windows_menu_seconds = -2;
   int have_hidden = 0; uint32_t opt_hidden_mask = 0;
-  int opt_usb_charger = -1;
+  int opt_usb_charger = -1, opt_menu_english = -1;
   struct entry_spec cli_specs[PIANO_MAX_ENTRIES - 1];
   uint32_t cli_spec_count = 0;
 
@@ -1289,6 +1292,11 @@ int main(int argc, char **argv) {
     else if (!strcmp(argv[i], "--hidden-mask") && i + 1 < argc) {
       opt_hidden_mask = (uint32_t)strtoul(argv[++i], NULL, 0);
       have_hidden = 1;
+    }
+    else if (!strcmp(argv[i], "--menu-lang") && i + 1 < argc) {
+      const char *value = argv[++i];
+      require(!strcmp(value, "zh") || !strcmp(value, "en"), "--menu-lang expects zh or en");
+      opt_menu_english = !strcmp(value, "en");
     }
     else if (!strcmp(argv[i], "--usb-charger") && i + 1 < argc) {
       const char *value = argv[++i];
@@ -1528,7 +1536,7 @@ int main(int argc, char **argv) {
       uint64_t free_bytes = (mi.boot_used_bytes < BOOT_BYTES) ? (BOOT_BYTES - mi.boot_used_bytes) : 0u;
 
       printf("{\"wrapped\":true,\"format\":\"PIANO-MULTIv2\",\"foreign_wrapper\":false,"
-             "\"entry_count\":%u,\"max_entries\":%u,\"hidden_mask\":%u,\"usb_charger_mode\":%s,"
+             "\"entry_count\":%u,\"max_entries\":%u,\"hidden_mask\":%u,\"usb_charger_mode\":%s,\"menu_lang\":\"%s\","
              "\"same_core\":%s,\"same_selector\":%s,\"same_pogo\":%s,\"same_entries\":%s,"
              "\"kernel_matches_running\":%s,\"needs_ota_update\":false,"
              "\"boot_kernel_release\":\"%s\",\"running_kernel_release\":\"%s\","
@@ -1539,6 +1547,7 @@ int main(int argc, char **argv) {
              "\"stock_sha256\":\"%s\",\"lossless_restore_ok\":true,\"entries\":",
              mi.meta.EntryCount, PIANO_MAX_ENTRIES, hidden_mask,
              (req_flags & PIANO_BOOT_REQ_FLAG_USB_CHARGER) ? "true" : "false",
+             (req_flags & PIANO_BOOT_SETTING_ENGLISH) ? "en" : "zh",
              same_sel && same_pogo && same_entries ? "true" : "false",
              same_sel ? "true" : "false", same_pogo ? "true" : "false", same_entries ? "true" : "false",
              kmatch ? "true" : "false",
@@ -1801,7 +1810,7 @@ int main(int argc, char **argv) {
     uint8_t stock_sha[32], packed_sha[32];
     struct multiv2_inspect out_mi;
     struct blob packed = build_multiv2_boot(stock.data, &pb, have_target, target,
-                                            have_hidden, opt_hidden_mask, opt_usb_charger,
+                                            have_hidden, opt_hidden_mask, opt_usb_charger, opt_menu_english,
                                             saved_req, has_saved_req, &previous, prev_payload_sha,
                                             &used_bytes, stock_sha, &out_mi);
     if (edit_windows && entry_output) {
@@ -1829,7 +1838,7 @@ int main(int argc, char **argv) {
     uint64_t free_bytes = (used_bytes < BOOT_BYTES) ? (BOOT_BYTES - used_bytes) : 0u;
 
     printf("{\"operation\":\"%s\",\"wrapped\":true,\"format\":\"PIANO-MULTIv2\","
-           "\"migrated_from\":\"%s\",\"entry_count\":%u,\"hidden_mask\":%u,\"usb_charger_mode\":%s,"
+           "\"migrated_from\":\"%s\",\"entry_count\":%u,\"hidden_mask\":%u,\"usb_charger_mode\":%s,\"menu_lang\":\"%s\","
            "\"kernel_matches_running\":%s,\"boot_kernel_release\":\"%s\","
            "\"target\":%u,\"target_name\":\"%s\",\"generation\":\"%s\","
            "\"selector_sha256\":\"%s\","
@@ -1838,6 +1847,7 @@ int main(int argc, char **argv) {
            "\"stock_sha256\":\"%s\",\"packed_sha256\":\"%s\",\"lossless_roundtrip_verified\":true,\"previous_entry_sha256\":\"%s\",\"entries\":",
            action, migrated_from, out_mi.meta.EntryCount, final_h,
            (final_f & PIANO_BOOT_REQ_FLAG_USB_CHARGER) ? "true" : "false",
+           (final_f & PIANO_BOOT_SETTING_ENGLISH) ? "en" : "zh",
            kmatch ? "true" : "false", boot_rel_esc,
            final_t, tname, gen_hex, sel_hex,
            out_mi.meta.ContainerBytes, used_bytes, free_bytes, BOOT_BYTES, stock_hex, packed_hex, previous_entry_sha);

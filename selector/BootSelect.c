@@ -484,6 +484,10 @@ int PianoBootSelectEntry(const PIANO_MULTI_META *M, const void *Fdt, uint64_t Ba
                              M->EntryCount, &Requested, &HiddenMask, &RequestFlags);
   }
 
+#ifdef PIANO_EARLY_SPLASH
+  PianoEarlySetMenuEnglish((RequestFlags & PIANO_BOOT_SETTING_ENGLISH) != 0U);
+#endif
+
   /* Hardware safety hatch: holding Vol+ or Vol- after ABL handoff forces the interactive menu
    * AND reveals all installed entries even if hidden (and overrides USB charger intercept)! */
   int ForceMenu = 0;

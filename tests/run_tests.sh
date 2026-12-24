@@ -40,7 +40,7 @@ echo "Stage 0 PASSED"
 
 echo "=== Stage 1: Selector, fast-EFI and Pogo host unit tests ==="
 gcc -O2 -std=c11 -Wall -Wextra -Werror -DPIANO_HOST_TEST -DPIANO_HOST_FRAME_PTR -DPIANO_EARLY_SPLASH -DPIANO_EARLY_CHOOSER \
-  -I"$S" "$ROOT/tests/test_selector_host.c" "$S/BootSelect.c" "$S/BootRequest.c" "$S/EarlySplash.c" \
+  -I"$S" "$ROOT/tests/test_selector_host.c" "$S/BootSelect.c" "$S/BootRequest.c" "$S/EarlySplash.c" "$S/EarlyPogo.c" \
   -o "$TMP/test_selector_host"
 "$TMP/test_selector_host"
 gcc -O2 -std=c11 -Wall -Wextra -Werror "$ROOT/aux-fastefi/test_fastefi_v3_host.c" -o "$TMP/test_fastefi_v3_host"
@@ -146,6 +146,19 @@ $PY status "$TMP/sw-py.img" --json > "$TMP/sw-py.json"
 [ "$(jget "$TMP/sw-py.json" target)" = 3 ] && [ "$(jget "$TMP/sw-py.json" hidden_mask)" = 2 ]
 "$REPACK" restore --device "$TMP/sw.img" --output "$TMP/sw-r.img" >/dev/null
 [ "$(sha "$TMP/sw-r.img")" = "$STOCK_SHA" ]
+# Same settings, same ping-pong page in the C and offline implementations.
+cp "$TMP/c4.img" "$TMP/lang.img"
+"$REQ" set --device "$TMP/lang.img" --menu-lang en --usb-charger 1 --target entry:2 --hide 1 > "$TMP/lang.json"
+[ "$(jget "$TMP/lang.json" menu_lang)" = en ]
+$PY switch -i "$TMP/c4.img" -o "$TMP/lang-py.img" --target entry:2 --hide 1 --menu-lang en --usb-charger 1 >/dev/null
+cmp "$TMP/lang.img" "$TMP/lang-py.img"
+"$REQ" set --device "$TMP/lang.img" --show 1 | grep -q '"menu_lang":"en"'
+"$REQ" set --device "$TMP/lang.img" --menu-lang zh > "$TMP/lang.json"
+[ "$(jget "$TMP/lang.json" target)" = 3 ]
+[ "$(jget "$TMP/lang.json" usb_charger_mode)" = True ]
+[ "$(jget "$TMP/lang.json" menu_lang)" = zh ]
+must_fail "$REQ" set --device "$TMP/lang.img" --menu-lang bad
+"$REQ" set --device "$TMP/sw.img" --menu-lang en >/dev/null
 echo "Stage 4 PASSED"
 
 echo "=== Stage 5: PIANO-MULTIv2 reinstall keeps entries/target/hidden and refreshes selector + Pogo ==="
@@ -178,6 +191,7 @@ grep -q '"target":3' "$TMP/mig.json" && grep -q '"hidden_mask":2' "$TMP/mig.json
 $PY install -i "$TMP/sw.img" -o "$TMP/mig-p.img" --payload-dir "$TMP/pay2" \
   --entry "$TMP/linux.uefi" --entry "$TMP/macos.uefi" --entry "$TMP/aux.uefi" --entry "$TMP/shell.uefi" >/dev/null
 cmp "$TMP/mig-c.img" "$TMP/mig-p.img"
+[ "$(jget "$TMP/mig.json" menu_lang)" = en ]
 "$REPACK" status --device "$TMP/mig-c.img" --payload-dir "$TMP/pay2" > "$TMP/mig-st.json"
 grep -q '"same_selector":true' "$TMP/mig-st.json" && grep -q '"same_pogo":true' "$TMP/mig-st.json"
 "$REPACK" restore --device "$TMP/mig-c.img" --output "$TMP/mig-r.img" >/dev/null
@@ -341,7 +355,7 @@ def check(files, prefix):
 with zipfile.ZipFile(lite) as z:
     files = {n: z.read(n) for n in z.namelist()}
     for req in ("module.prop", "customize.sh", "manager.sh", "common.sh", "uninstall.sh", "service.sh",
-                "bin/piano-multiboot-repack", "bin/piano-multiboot-request", "THIRD_PARTY.md", "LICENSE",
+                "bin/piano-multiboot-repack", "bin/piano-multiboot-request", "THIRD_PARTY.md", "LICENSE", "Noto-OFL.txt",
                 "webroot/index.html", "webroot/main.js", "webroot/style.css", "webroot/pad.svg"):
         assert req in files, f"Lite ZIP missing {req}"
     assert {n for n in files if n.startswith("payload/")} == {"payload/selector.bin", "payload/pogo_fw.lz4", "payload/policy.json"}
@@ -457,7 +471,10 @@ grep -q '"selector_sha256":"' "$TMP/m-direct-reinst.json"
 [ ! -d "$MSTATE/entries/boot-cache.STALE1" ]
 [ ! -f "$MSTATE/entries/orphan-999.uefi" ]
 [ ! -f "$MSTATE/entries/orphan-999.label" ]
+run_mgr switch menu en > "$TMP/m-lang.json"
+[ "$(jget "$TMP/m-lang.json" menu_lang)" = en ]
 run_mgr install-inactive > "$TMP/m-direct-inact.json"
+"$REQ" status --device "$MBOOT/boot_b" | grep -q '"menu_lang":"en"'
 grep -q '"entry_count":2' "$TMP/m-direct-inact.json"
 run_mgr quick-status > "$TMP/m-qs-synced.json"
 grep -q '"ota_state":"pre_reboot_ota_patched"' "$TMP/m-qs-synced.json"
@@ -481,10 +498,12 @@ run_mgr2() {
 [ "$(run_mgr2 auto-upgrade-on-install "$MMOD/payload")" = "updated:ok" ]
 # Without last-check.json, fast-status reports live same_selector/same_pogo + needs_deep_check=true
 run_mgr2 fast-status > "$TMP/m-fs-cold.json"
+[ "$(jget "$TMP/m-fs-cold.json" menu_lang)" = en ]
 grep -q '"same_selector":true' "$TMP/m-fs-cold.json"
 grep -q '"same_pogo":true' "$TMP/m-fs-cold.json"
 grep -q '"needs_deep_check":true' "$TMP/m-fs-cold.json"
 run_mgr2 quick-status > "$TMP/m-qs-upgraded.json"
+[ "$(jget "$TMP/m-qs-upgraded.json" menu_lang)" = en ]
 grep -q '"same_selector":true' "$TMP/m-qs-upgraded.json"
 grep -q '"same_pogo":true' "$TMP/m-qs-upgraded.json"
 grep -q '"target":2' "$TMP/m-qs-upgraded.json"
@@ -525,6 +544,7 @@ run_mgr3() {
     PIANO_FALLBACK_OP_DIR="$TMP/mfop" PIANO_CONFIRMED_UNLOCKED=1 \
     sh "$MMOD3/manager.sh" "$@"
 }
+must_fail run_mgr3 switch menu en
 must_fail run_mgr3 set-usb-charger 1
 run_mgr3 set-usb-charger 0 | grep -q '"usb_charger_mode":false'
 # On stock BOOT, auto-upgrade-on-install MUST return skip:not_wrapped and leave BOOT untouched

@@ -142,6 +142,8 @@ int PianoBootSelectColdUsbFromFdt(const void *Fdt, size_t Available);
 int PianoBootSelectInjectChargerInPlace(void *Fdt, size_t FdtAvailable,
   uint8_t *InitrdBuf, uint64_t InitrdPhys, size_t InitrdCap);
 int PianoEarlyKeysAllowed(const void *Fdt);
+void PianoEarlySetMenuEnglish(int English);
+int PianoEarlyMenuEnglish(void);
 void PianoEarlyDrawSplash(const void *Fdt);
 void PianoEarlyShowError(const char *Message);
 void PianoEarlyStatus(const char *Message, unsigned Percent);

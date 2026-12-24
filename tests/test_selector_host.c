@@ -5,6 +5,7 @@
 #include "BootSelect.h"
 #include "BootRequest.h"
 #include "EarlyPogo.h"
+#include "MenuKeys.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -218,7 +219,38 @@ static uint32_t rd_le32(const uint8_t *p) {
   return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+static void test_menu_shortcuts(void) {
+  PIANO_EARLY_POGO pogo = {0};
+  uint8_t frame[PIANO_POGO_FRAME_BYTES] = {0x57, 0, 0x39, 0x05, 0, 0, 0x0F};
+  assert(PianoPogoParseFrame(&pogo, frame) == PIANO_POGO_EV_LANGUAGE);
+  assert(PianoPogoParseFrame(&pogo, frame) == PIANO_POGO_EV_NONE);
+  frame[6] = 0;
+  assert(PianoPogoParseFrame(&pogo, frame) == PIANO_POGO_EV_NONE);
+  frame[6] = 0x0F;
+  assert(PianoPogoParseFrame(&pogo, frame) == PIANO_POGO_EV_LANGUAGE);
+
+  PIANO_MENU_KEYS keys = {0};
+  const uint8_t up = PIANO_EARLY_KEY_UP, down = PIANO_EARLY_KEY_DOWN, both = up | down;
+  /* Staggered fingers must not move the selection or toggle twice. */
+  assert(PianoMenuVolumeEvent(&keys, 0, up, 0, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, up, both, 40, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, both, both, 1039, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, both, both, 1040, 1000) == PIANO_POGO_EV_LANGUAGE);
+  assert(PianoMenuVolumeEvent(&keys, both, both, 3100, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, both, down, 3120, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, down, 0, 3160, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, 0, both, 3400, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, both, 0, 3550, 1000) == PIANO_POGO_EV_PAUSE);
+  assert(PianoMenuVolumeEvent(&keys, 0, down, 3700, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, down, 0, 3740, 1000) == PIANO_POGO_EV_NEXT);
+  assert(PianoMenuVolumeEvent(&keys, 0, up, 4000, 1000) == PIANO_POGO_EV_NONE);
+  assert(PianoMenuVolumeEvent(&keys, up, up, 4080, 1000) == PIANO_POGO_EV_PREV);
+  assert(PianoMenuVolumeEvent(&keys, up, up, 4380, 1000) == PIANO_POGO_EV_PREV);
+  assert(PianoMenuVolumeEvent(&keys, up, 0, 4400, 1000) == PIANO_POGO_EV_NONE);
+}
+
 int main(void) {
+  test_menu_shortcuts();
   /* 1. Metadata validation across 1..6 entries */
   for (unsigned n = 1; n <= PIANO_MAX_ENTRIES; ++n) {
     PIANO_MULTI_META m = make_meta(n);
@@ -274,6 +306,13 @@ int main(void) {
     make_req_v2(pages + 4096, gen, 19, 0, 0);
     PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
     assert(rt == 2 && rh == (1U << 1) && rf == PIANO_BOOT_REQ_FLAG_USB_CHARGER);
+    /* Language padding never changes record validity, target or charging. */
+    PianoBootPageSetLanguage(pages, PIANO_BOOT_SETTING_ENGLISH);
+    PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
+    assert(rt == 2 && rh == 2 && rf == (PIANO_BOOT_SETTING_ENGLISH | PIANO_BOOT_REQ_FLAG_USB_CHARGER));
+    pages[68] ^= 1;
+    PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
+    assert(rt == 2 && rh == 2 && rf == PIANO_BOOT_REQ_FLAG_USB_CHARGER);
     /* Unknown flag bit rejected -> falls back to valid page 1 */
     make_req_v3(pages, gen, 30, 3, 0, 0x80U);
     PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
@@ -409,6 +448,20 @@ int main(void) {
     for (size_t p = 0; p < 3200U * 2136U; p += 17) if (gFb[p]) ++nz;
     assert(nz > 100000);
   }
+  /* Repainting the same selection in a different language updates all text regions. */
+  assert(!PianoEarlyMenuEnglish());
+  PianoEarlyRenderPreviewMeta(&m6, 0U, 2U, 5, 1000, PIANO_POGO_STATE_READY, 0, 0);
+  memcpy(reference, gFb, sizeof(gFb));
+  PianoEarlySetMenuEnglish(1);
+  PianoEarlyRenderPreviewMeta(&m6, 0U, 2U, 5, 1000, PIANO_POGO_STATE_READY, 0, 0);
+  unsigned rows[] = {116, 380, 1636, 1856};
+  for (unsigned i = 0; i < sizeof(rows) / sizeof(rows[0]); ++i) {
+    size_t off = rows[i] * 3200U;
+    assert(memcmp(reference + off, gFb + off, 3200 * 100 * sizeof(*gFb)) != 0);
+  }
+  PianoEarlySetMenuEnglish(0);
+  PianoEarlyRenderPreviewMeta(&m6, 0U, 2U, 5, 1000, PIANO_POGO_STATE_READY, 0, 0);
+  assert(memcmp(reference, gFb, sizeof(gFb)) == 0);
   /* A hidden default falls back to Android. Visible entries stay mapped to their original IDs. */
   uint32_t hidden = (1U << 2) | (1U << 5);
   assert(PianoEarlyChoose(NULL, &m6, hidden, 2U, 0, 0, NULL, 0) == 0U);

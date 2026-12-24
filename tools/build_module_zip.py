@@ -122,6 +122,7 @@ def main() -> int:
         add_file(zf, "bin/piano-multiboot-request", BUILD / "bin-arm64" / "piano-multiboot-request")
         add_file(zf, "THIRD_PARTY.md", ROOT / "vendor" / "sunuefi" / "README.md")
         add_file(zf, "LICENSE", ROOT / "LICENSE")
+        add_file(zf, "Noto-OFL.txt", ROOT / "vendor" / "noto" / "OFL.txt")
         for name in PAYLOAD_FILES:
             add_file(zf, f"payload/{name}", payload / name)
 

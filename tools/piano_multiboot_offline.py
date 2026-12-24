@@ -371,6 +371,9 @@ def request_crc32(record: bytes | bytearray) -> int:
 
 REQ_FLAG_USB_CHARGER = 1 << 0
 REQ_FLAG_MASK = REQ_FLAG_USB_CHARGER
+# PMEN is stored in the page padding, never in the on-disk v3 flags.
+SETTING_ENGLISH = 1 << 1
+SETTINGS_MASK = REQ_FLAG_MASK | SETTING_ENGLISH
 
 
 def _parse_one_request_page(page: bytes, generation: bytes, entry_count: int) -> Optional[Tuple[int, int, int, int]]:
@@ -401,7 +404,9 @@ def _parse_one_request_page(page: bytes, generation: bytes, entry_count: int) ->
         hmask &= ~1
     if seq == 0 and (target != 0 or hmask != 0 or rflags != 0):
         return None
-    return (seq, target, hmask & ((1 << entry_count) - 1), rflags & REQ_FLAG_MASK)
+    if page[64:68] == b"PMEN" and page[68:72] == page[36:40]:
+        rflags |= SETTING_ENGLISH
+    return (seq, target, hmask & ((1 << entry_count) - 1), rflags)
 
 
 def read_request_pages(pages: bytes, generation: bytes, entry_count: int = MAX_ENTRIES) -> Tuple[int, int, int, int, int]:
@@ -417,7 +422,7 @@ def read_request_pages(pages: bytes, generation: bytes, entry_count: int = MAX_E
     if p1 is None:
         return (p0[0], p0[1], p0[2], p0[3], 0)
     if p0[0] == p1[0]:
-        if p0[1] != p1[1] or p0[2] != p1[2] or p0[3] != p1[3]:
+        if p0[1] != p1[1] or p0[2] != p1[2] or ((p0[3] ^ p1[3]) & REQ_FLAG_MASK):
             return (0, 0, 0, 0, -1)
         return (p0[0], p0[1], p0[2], p0[3], 0)
     return (p1[0], p1[1], p1[2], p1[3], 1) if p1[0] > p0[0] else (p0[0], p0[1], p0[2], p0[3], 0)
@@ -431,6 +436,8 @@ def make_request_page_v2(generation: bytes, seq: int, target: int, hidden_mask: 
     page[40:56] = generation[:16]
     struct.pack_into("<II", page, 56, hidden_mask & ~1, rf)
     struct.pack_into("<I", page, 36, request_crc32(page))
+    if request_flags & SETTING_ENGLISH:
+        page[64:72] = b"PMEN" + page[36:40]
     return bytes(page)
 
 
@@ -1871,7 +1878,7 @@ def build_multiv2_boot(
         raise OfflineToolError(f"Requested boot target {init_target} exceeds entry count {entry_count}.")
     valid_hmask = ((1 << entry_count) - 1) & ~1
     final_h = init_hidden & valid_hmask
-    final_f = init_flags & REQ_FLAG_MASK
+    final_f = init_flags & SETTINGS_MASK
     init_seq = 1 if (init_target or final_h or final_f) else 0
     rp = make_request_page_v2(bundle_sha[:16], init_seq, init_target, final_h, final_f)
     out[PAGE + req_off : PAGE + req_off + PAGE] = rp
@@ -2156,6 +2163,7 @@ def inspect_boot_image(data: bytes, pdir: Optional[Path] = None) -> dict:
             "target_name": target_to_name(target, [e.name for e in meta.entries]),
             "hidden_mask": hmask,
             "usb_charger_mode": bool(rflags & REQ_FLAG_USB_CHARGER),
+            "menu_lang": "en" if rflags & SETTING_ENGLISH else "zh",
             "sequence": seq,
             "active_request_page": active_pg,
             "generation": meta.bundle_sha256[:16].hex(),
@@ -2404,9 +2412,11 @@ def cmd_install(args: argparse.Namespace) -> int:
         idx = resolve_secondary_index(sid, loaded) + 1
         hmask &= ~(1 << idx)
 
-    rflags = prev_f & REQ_FLAG_MASK
+    rflags = prev_f & SETTINGS_MASK
     if getattr(args, "usb_charger", None) is not None:
         rflags = (rflags | REQ_FLAG_USB_CHARGER) if args.usb_charger else (rflags & ~REQ_FLAG_USB_CHARGER)
+    if getattr(args, "menu_lang", None) is not None:
+        rflags = (rflags | SETTING_ENGLISH) if args.menu_lang == "en" else (rflags & ~SETTING_ENGLISH)
 
     packed, _, _ = build_multiv2_boot(stock, core, loaded, init_target=target, init_hidden=hmask, init_flags=rflags)
     write_file_verified(out, packed)
@@ -2605,10 +2615,12 @@ def cmd_switch(args: argparse.Namespace) -> int:
         hmask &= ~(1 << idx)
     if args.usb_charger is not None:
         rflags = (rflags | REQ_FLAG_USB_CHARGER) if args.usb_charger else (rflags & ~REQ_FLAG_USB_CHARGER)
+    if getattr(args, "menu_lang", None) is not None:
+        rflags = (rflags | SETTING_ENGLISH) if args.menu_lang == "en" else (rflags & ~SETTING_ENGLISH)
 
     valid_hmask = ((1 << meta.entry_count) - 1) & ~1
     hmask &= valid_hmask
-    rflags &= REQ_FLAG_MASK
+    rflags &= SETTINGS_MASK
     next_seq = seq + 1
     # Match C piano-multiboot-request.c page selection (overwrite invalid or lower-seq page, tie -> page 0).
     if p0 is None:
@@ -2715,6 +2727,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--hidden-mask", help="Initial hidden bitmask (e.g. 0x4)")
     s.add_argument("--hide", action="append", help="Hide secondary entry (by index 1..5 or name; repeatable)")
     s.add_argument("--show", action="append", help="Show secondary entry (by index 1..5 or name; repeatable)")
+    s.add_argument("--menu-lang", choices=("zh", "en"), help="Default Pre-UEFI chooser language")
     s.add_argument("--usb-charger", type=int, choices=(0, 1), help="Force off-mode charging on cold USB charger wakeup (0 or 1)")
     s.add_argument("--direct-windows", type=int, choices=(0, 1), help="Set Windows direct boot for AuxiliaryOS")
     s.add_argument("--windows-menu-seconds", type=int, choices=range(61), metavar="0..60")
@@ -2788,6 +2801,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--hidden-mask", help="Explicit hidden bitmask (e.g. 0x6)")
     s.add_argument("--hide", action="append", help="Hide entry (index 1..5 or name; repeatable)")
     s.add_argument("--show", action="append", help="Show entry (index 1..5 or name; repeatable)")
+    s.add_argument("--menu-lang", choices=("zh", "en"), help="Default Pre-UEFI chooser language")
     s.add_argument("--usb-charger", type=int, choices=(0, 1), help="Force off-mode charging on cold USB charger wakeup (0 or 1)")
     s.add_argument("--json", action="store_true")
     s.set_defaults(func=cmd_switch)

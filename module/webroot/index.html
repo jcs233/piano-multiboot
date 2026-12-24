@@ -84,6 +84,17 @@
           </svg>
           <span data-i18n="bootVolHint"></span>
         </div>
+        <div id="menu-lang-row" class="menu-lang-row hidden">
+          <div>
+            <strong id="menu-lang-title" data-i18n="menuLangTitle">开机选单语言</strong>
+            <span id="menu-lang-draft" class="badge staged hidden" data-i18n="pending">未保存</span>
+            <p id="menu-lang-note" class="sec-sub"></p>
+          </div>
+          <div class="menu-langs" role="group" aria-labelledby="menu-lang-title" aria-describedby="menu-lang-note">
+            <button type="button" lang="zh-CN" data-menu-lang="zh" aria-pressed="false">简体中文</button>
+            <button type="button" lang="en" data-menu-lang="en" aria-pressed="false">English</button>
+          </div>
+        </div>
         <div class="action-bar hidden" id="boot-action-bar">
           <button id="btn-save" class="btn ghost" type="button" data-i18n="saveOnly">保存</button>
           <button id="btn-reboot" class="btn primary" type="button" data-i18n="saveReboot">保存并重启</button>

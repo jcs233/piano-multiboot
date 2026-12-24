@@ -219,6 +219,22 @@ input[type=checkbox]:checked::before { transform: translateX(20px); }
 .mode-empty .tile-desc { margin-top: 6px; line-height: 1.6; }
 .boot-hint { display: flex; align-items: center; gap: 7px; color: var(--secondary); font-size: 13px; margin: 14px 4px 0; }
 .boot-hint svg { width: 17px; height: 17px; }
+.menu-lang-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 16px;
+  padding: 20px 4px 0;
+  border-top: 1px solid var(--divider);
+}
+.menu-lang-row > div:first-child { flex: 1 1 200px; }
+.menu-lang-row .badge { margin-left: 6px; }
+.menu-langs { display: flex; background: var(--control); padding: 4px; border-radius: 28px; }
+.menu-langs button { flex: 1; min-width: 88px; min-height: 40px; padding: 0 12px; border-radius: 22px; font-size: 14px; color: var(--secondary); }
+.menu-langs button[aria-pressed=true] { color: var(--link); font-weight: 600; background: var(--thumb); box-shadow: 0 1px 4px #0001; }
+@media (max-width: 500px) { .menu-langs { width: 100%; } }
 .action-bar { margin-top: 24px; }
 .action-bar .btn { flex: 1; }
 .btn { font-weight: 600; font-size: 16px; min-height: 50px; padding: 10px 18px; border-radius: 28px; line-height: 1.35; }

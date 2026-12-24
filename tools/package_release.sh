@@ -34,6 +34,7 @@ cp -f "$ROOT/tools/piano_multiboot_offline.py" "$ROOT/tools/prepare_pogo.py" \
       "$ROOT/README.md" "$ROOT/README.en.md" "$ROOT/LICENSE" "$PC_STAGE/"
 cp -f "$PAY/selector.bin" "$PAY/pogo_fw.lz4" "$PAY/policy.json" "$PC_STAGE/payload/"
 cp -f "$ROOT/vendor/sunuefi/README.md" "$PC_STAGE/THIRD_PARTY.md"
+cp -f "$ROOT/vendor/noto/OFL.txt" "$PC_STAGE/Noto-OFL.txt"
 rm -f "$DIST/piano-multiboot-offline-pc-v${VER}.zip"
 (cd "$PC_STAGE" && zip -qr "$DIST/piano-multiboot-offline-pc-v${VER}.zip" .)
 

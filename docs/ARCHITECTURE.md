@@ -93,6 +93,12 @@ Two consecutive 4 KiB pages at `PAGE + align4K(OriginalImageSize)` implement pow
 - `56..59`: `HiddenMask` (`uint32`; bit `i` hides `Entries[i]` in chooser, bit `0` always forced `0`)
 - `60..63`: `RequestFlags` (`uint32`; v2 requires `0`; v3 bit `0` = `USB_CHARGER` off-mode charging intercept on cold USB/DC charger wakeup via `bootinfo.pureason`, injecting `androidboot.mode = "charger"` into `initrd` `bootconfig` and booting Entry `0`)
 
+The optional language preference occupies eight bytes of page padding. Bytes `64..67` contain the ASCII marker `PMEN` for English, and bytes `68..71` repeat the selected record's stored CRC32. The selector reads this extension only after choosing a valid page. A missing or stale marker defaults to Simplified Chinese without affecting the target, visibility, or charging settings. Older readers ignore the extension. Older writers can reset the preference. The in-memory `PIANO_BOOT_SETTING_ENGLISH` bit is excluded from the on-disk `RequestFlags` field.
+
+The `L` key and a one-second hold of both volume keys change only the running chooser. The module saves the language with the target in one request-page write. The PC tool supports `--menu-lang zh|en` on `install` and `switch`.
+
+The selector embeds only the Chinese glyphs used by its captions. `selector/MenuGlyphs.h` contains 32×32 masks at two bits per pixel derived from Noto Sans SC under the [SIL Open Font License](../vendor/noto/OFL.txt). To update the masks after editing captions, use Pillow and run `python3 tools/build_menu_glyphs.py /path/to/NotoSansSC-VF.ttf`. Standard builds use the checked-in masks.
+
 On read, both pages are independently verified against `Generation` and CRC32; the valid page with the higher `Sequence` wins. Holding any volume key during boot overrides `Target`, `HiddenMask`, and `USB_CHARGER`.
 
 ---
