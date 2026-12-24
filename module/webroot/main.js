@@ -20,6 +20,11 @@ const I18N = {
     bootCapLbl: 'BOOT 分区空间',
     bootTitle: '默认启动项',
     setupTitle: '引导设置',
+    rotationTitle: '开机选单方向', rotateAuto: '跟随小米开机画面',
+    rotate0: '横屏 · 0°', rotate90: '竖屏 · 90°', rotate180: '反向横屏 · 180°', rotate270: '反向竖屏 · 270°',
+    rotationAutoNote: '每次开机识别小米 Logo 的方向。识别失败时使用保存时的屏幕方向。',
+    rotationFixedNote: '保存后固定使用所选方向，忽略开机画面方向。',
+    rotationSync: '请先同步引导组件，再设置选单方向。',
     menuLangTitle: '开机选单语言',
     menuLangNote: '保存后生效。开机时长按双音量键 1 秒或按 L 可临时切换。',
     menuLangSync: '请先同步引导组件，再设置选单语言。',
@@ -216,6 +221,11 @@ const I18N = {
     bootCapLbl: 'BOOT storage',
     bootTitle: 'Default boot option',
     setupTitle: 'Boot setup',
+    rotationTitle: 'Boot menu orientation', rotateAuto: 'Follow Xiaomi logo',
+    rotate0: 'Landscape · 0°', rotate90: 'Portrait · 90°', rotate180: 'Reverse landscape · 180°', rotate270: 'Reverse portrait · 270°',
+    rotationAutoNote: 'Detect the Xiaomi logo at each boot. If detection fails, use the screen orientation captured on save.',
+    rotationFixedNote: 'Save to lock the menu to this angle regardless of logo orientation.',
+    rotationSync: 'Sync boot components before setting the menu orientation.',
     menuLangTitle: 'Boot menu language',
     menuLangNote: 'Save to apply. At startup, hold both volume keys for 1 second or press L to switch for that boot.',
     menuLangSync: 'Sync boot components before setting the menu language.',
@@ -425,6 +435,7 @@ let cbCounter = 0;
 let curStatus = null;
 let statusError = '';
 let pendingMenuLang = null;
+let pendingRotation = null;
 let selectedTarget = 'menu'; /* 'menu' or 'entry:0'..'entry:5' */
 let busy = false;
 let deepLoading = false;
@@ -598,12 +609,38 @@ function targetName(st, key) {
   return entry ? entry.name : String(st.target_name || '–').toUpperCase();
 }
 
-function renderMenuLanguage(st) {
+function savedRotation(st) {
+  return /^(0|90|180|270)$/.test(st.menu_rotation) ? st.menu_rotation : 'auto';
+}
+
+function menuSaveArgs() {
+  if (curStatus.same_selector !== true) return [];
+  let rotation = pendingRotation || savedRotation(curStatus);
+  if (rotation === 'auto') {
+    // Android's internal display is authoritative. This is the fallback for
+    // WebViews whose manager cannot read dumpsys, never the split-window size.
+    const angle = window.screen.orientation && window.screen.orientation.angle;
+    const last = String(curStatus.menu_rotation || 'auto:0').split(':').pop();
+    rotation = 'auto:' + ([0, 90, 180, 270].includes(angle) ? angle : last);
+  } else if (!pendingRotation) {
+    return pendingMenuLang ? [pendingMenuLang] : [];
+  }
+  return [pendingMenuLang || '', rotation];
+}
+
+function renderMenuPreferences(st) {
   const available = st && st.wrapped && installedEntries(st).length > 0;
   $('menu-lang-row').classList.toggle('hidden', !available);
+  $('rotation-row').classList.toggle('hidden', !available);
   const synced = available && st.same_selector === true;
   if (!synced || pendingMenuLang === st.menu_lang) pendingMenuLang = null;
+  if (!synced || pendingRotation === savedRotation(st)) pendingRotation = null;
   if (!available) return;
+  const rotation = pendingRotation || savedRotation(st);
+  $('menu-rotation').value = rotation;
+  $('menu-rotation').disabled = busy || !synced;
+  $('rotation-draft').classList.toggle('hidden', !pendingRotation);
+  $('rotation-note').textContent = t(!synced ? 'rotationSync' : rotation === 'auto' ? 'rotationAutoNote' : 'rotationFixedNote');
   const current = pendingMenuLang || st.menu_lang || 'zh';
   $('menu-lang-note').textContent = t(synced ? 'menuLangNote' : 'menuLangSync');
   $('menu-lang-draft').classList.toggle('hidden', !pendingMenuLang);
@@ -614,7 +651,7 @@ function renderMenuLanguage(st) {
 }
 
 function renderBootModes(st) {
-  renderMenuLanguage(st);
+  renderMenuPreferences(st);
   const grid = $('mode-grid');
   const hadFocus = grid.contains(document.activeElement);
   grid.innerHTML = '';
@@ -1157,6 +1194,7 @@ function applyRequestDelta(res, preserveChoice = false) {
   if (typeof res.hidden_mask === 'number') curStatus.hidden_mask = res.hidden_mask;
   if (typeof res.usb_charger_mode === 'boolean') curStatus.usb_charger_mode = res.usb_charger_mode;
   if (res.menu_lang === 'zh' || res.menu_lang === 'en') curStatus.menu_lang = res.menu_lang;
+  if (typeof res.menu_rotation === 'string') curStatus.menu_rotation = res.menu_rotation;
   if (Array.isArray(res.entries) && res.entries.length > 0) curStatus.entries = res.entries;
   if (!preserveChoice) selectedTarget = savedTarget(curStatus);
 }
@@ -1209,6 +1247,7 @@ function applyHeavyDelta(res, action) {
   if (typeof res.hidden_mask === 'number') curStatus.hidden_mask = res.hidden_mask;
   if (typeof res.usb_charger_mode === 'boolean') curStatus.usb_charger_mode = res.usb_charger_mode;
   if (res.menu_lang === 'zh' || res.menu_lang === 'en') curStatus.menu_lang = res.menu_lang;
+  if (typeof res.menu_rotation === 'string') curStatus.menu_rotation = res.menu_rotation;
   if (typeof res.target === 'number') {
     curStatus.target = res.target;
     selectedTarget = savedTarget(curStatus);
@@ -1702,6 +1741,7 @@ async function refresh(useFastFirst = true) {
       st.hidden_mask = curStatus.hidden_mask;
       st.usb_charger_mode = curStatus.usb_charger_mode;
       st.menu_lang = curStatus.menu_lang;
+      st.menu_rotation = curStatus.menu_rotation;
       if (Array.isArray(st.entries)) {
         const hm = Number(st.hidden_mask || 0);
         st.entries.forEach((e) => {
@@ -1712,7 +1752,10 @@ async function refresh(useFastFirst = true) {
     // Keep a pending choice across a background verification of the same BOOT.
     const keepChoice = curStatus && curStatus.wrapped && st && st.wrapped &&
       curStatus.generation === st.generation && selectedTarget !== savedTarget(curStatus);
-    if (!curStatus || !st || curStatus.generation !== st.generation) pendingMenuLang = null;
+    if (!curStatus || !st || curStatus.generation !== st.generation) {
+      pendingMenuLang = null;
+      pendingRotation = null;
+    }
     curStatus = st;
     if (!keepChoice) selectedTarget = st && st.wrapped ? savedTarget(st) : 'menu';
   } catch (e) {
@@ -1846,14 +1889,19 @@ document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('[data-menu-lang]').forEach((button) => {
     button.addEventListener('click', () => {
       pendingMenuLang = button.dataset.menuLang;
-      renderMenuLanguage(curStatus);
+      renderMenuPreferences(curStatus);
     });
+  });
+
+  $('menu-rotation').addEventListener('change', (ev) => {
+    pendingRotation = ev.target.value;
+    renderMenuPreferences(curStatus);
   });
 
   $('btn-save').addEventListener('click', async () => {
     setBusy(true);
     try {
-      const res = await execAction('switch', selectedTarget, pendingMenuLang);
+      const res = await execAction('switch', selectedTarget, ...menuSaveArgs());
       applyRequestDelta(res);
       showToast(t('savedOk'), 'ok');
       if (curStatus && curStatus.other_wrapped) refresh(false);
@@ -1871,16 +1919,18 @@ document.addEventListener('DOMContentLoaded', () => {
     const generation = curStatus.generation;
     const name = targetName(curStatus, target);
     const menuLang = pendingMenuLang;
-    const note = menuLang ? '\n' + t('menuLangTitle') + ' · ' + (menuLang === 'en' ? 'English' : '简体中文') : '';
+    const rotation = pendingRotation;
+    let note = menuLang ? '\n' + t('menuLangTitle') + ' · ' + (menuLang === 'en' ? 'English' : '简体中文') : '';
+    if (rotation) note += '\n' + t('rotationTitle') + ' · ' + $('menu-rotation').selectedOptions[0].textContent;
     openConfirm(t('rebootTitle'), fmt('rebootBody', { name }) + note, async () => {
-      if (!curStatus || !curStatus.wrapped || curStatus.generation !== generation || selectedTarget !== target || pendingMenuLang !== menuLang) {
+      if (!curStatus || !curStatus.wrapped || curStatus.generation !== generation || selectedTarget !== target || pendingMenuLang !== menuLang || pendingRotation !== rotation) {
         showToast(t('targetChanged'), 'err');
         return;
       }
       setBusy(true);
       showToast(t('rebooting'), 'ok');
       try {
-        await execAction('switch-reboot', target, menuLang);
+        await execAction('switch-reboot', target, ...menuSaveArgs());
       } catch (e) {
         showToast(e.message || t('failed'), 'err');
         setBusy(false);

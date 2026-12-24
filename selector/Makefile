@@ -16,7 +16,7 @@ COMMON_FLAGS = --target=aarch64-linux-gnu -O2 -std=c11 -ffreestanding -fno-built
 FLAGS = $(COMMON_FLAGS) -Wall -Wextra -Werror -Wno-misleading-indentation
 FDT_FLAGS = $(COMMON_FLAGS) -include ./libfdt_env.h -Wall -Wno-sign-compare -Wno-unused-parameter
 
-OBJECTS = $(addprefix $(OUT)/,Entry.o BootSelect.o BootRequest.o EarlyTrace.o EarlySplash.o EarlyKeys.o EarlyPogo.o EarlyMmio.o AuxLz4.o AuxLoader.o fdt.o fdt_ro.o fdt_rw.o fdt_wip.o)
+OBJECTS = $(addprefix $(OUT)/,Entry.o BootSelect.o BootRequest.o EarlyTrace.o SplashRotation.o EarlySplash.o EarlyKeys.o EarlyPogo.o EarlyMmio.o AuxLz4.o AuxLoader.o fdt.o fdt_ro.o fdt_rw.o fdt_wip.o)
 
 all: $(OUT)/bootselect_multi.bin
 
@@ -30,7 +30,9 @@ $(OUT)/EarlyTrace.o: EarlyTrace.c EarlyTrace.h | $(OUT)
 	$(BOOTSELECT_CC) $(FLAGS) -c "$<" -o "$@"
 $(OUT)/Entry.o: Entry.S | $(OUT)
 	$(BOOTSELECT_CC) --target=aarch64-linux-gnu -c "$<" -o "$@"
-$(OUT)/EarlySplash.o: EarlySplash.c MenuGlyphs.h MenuKeys.h EarlyKeys.h EarlyPogo.h BootRequest.h BootSelect.h | $(OUT)
+$(OUT)/SplashRotation.o: SplashRotation.c SplashRotation.h | $(OUT)
+	$(BOOTSELECT_CC) $(FLAGS) -c "$<" -o "$@"
+$(OUT)/EarlySplash.o: EarlySplash.c SplashRotation.h MenuGlyphs.h MenuKeys.h EarlyKeys.h EarlyPogo.h BootRequest.h BootSelect.h | $(OUT)
 	$(BOOTSELECT_CC) $(FLAGS) -c "$<" -o "$@"
 $(OUT)/EarlyKeys.o: EarlyKeys.c EarlyKeys.h BootSelect.h | $(OUT)
 	$(BOOTSELECT_CC) $(FLAGS) -c "$<" -o "$@"

@@ -40,7 +40,7 @@ echo "Stage 0 PASSED"
 
 echo "=== Stage 1: Selector, fast-EFI and Pogo host unit tests ==="
 gcc -O2 -std=c11 -Wall -Wextra -Werror -DPIANO_HOST_TEST -DPIANO_HOST_FRAME_PTR -DPIANO_EARLY_SPLASH -DPIANO_EARLY_CHOOSER \
-  -I"$S" "$ROOT/tests/test_selector_host.c" "$S/BootSelect.c" "$S/BootRequest.c" "$S/EarlySplash.c" "$S/EarlyPogo.c" \
+  -I"$S" "$ROOT/tests/test_selector_host.c" "$S/BootSelect.c" "$S/BootRequest.c" "$S/EarlySplash.c" "$S/SplashRotation.c" "$S/EarlyPogo.c" \
   -o "$TMP/test_selector_host"
 "$TMP/test_selector_host"
 gcc -O2 -std=c11 -Wall -Wextra -Werror "$ROOT/aux-fastefi/test_fastefi_v3_host.c" -o "$TMP/test_fastefi_v3_host"
@@ -148,17 +148,19 @@ $PY status "$TMP/sw-py.img" --json > "$TMP/sw-py.json"
 [ "$(sha "$TMP/sw-r.img")" = "$STOCK_SHA" ]
 # Same settings, same ping-pong page in the C and offline implementations.
 cp "$TMP/c4.img" "$TMP/lang.img"
-"$REQ" set --device "$TMP/lang.img" --menu-lang en --usb-charger 1 --target entry:2 --hide 1 > "$TMP/lang.json"
+"$REQ" set --device "$TMP/lang.img" --menu-lang en --menu-rotation auto:270 --usb-charger 1 --target entry:2 --hide 1 > "$TMP/lang.json"
 [ "$(jget "$TMP/lang.json" menu_lang)" = en ]
-$PY switch -i "$TMP/c4.img" -o "$TMP/lang-py.img" --target entry:2 --hide 1 --menu-lang en --usb-charger 1 >/dev/null
+$PY switch -i "$TMP/c4.img" -o "$TMP/lang-py.img" --target entry:2 --hide 1 --menu-lang en --menu-rotation auto:270 --usb-charger 1 >/dev/null
 cmp "$TMP/lang.img" "$TMP/lang-py.img"
 "$REQ" set --device "$TMP/lang.img" --show 1 | grep -q '"menu_lang":"en"'
 "$REQ" set --device "$TMP/lang.img" --menu-lang zh > "$TMP/lang.json"
 [ "$(jget "$TMP/lang.json" target)" = 3 ]
 [ "$(jget "$TMP/lang.json" usb_charger_mode)" = True ]
 [ "$(jget "$TMP/lang.json" menu_lang)" = zh ]
+[ "$(jget "$TMP/lang.json" menu_rotation)" = auto:270 ]
+must_fail "$REQ" set --device "$TMP/lang.img" --menu-rotation 45
 must_fail "$REQ" set --device "$TMP/lang.img" --menu-lang bad
-"$REQ" set --device "$TMP/sw.img" --menu-lang en >/dev/null
+"$REQ" set --device "$TMP/sw.img" --menu-lang en --menu-rotation 90 >/dev/null
 echo "Stage 4 PASSED"
 
 echo "=== Stage 5: PIANO-MULTIv2 reinstall keeps entries/target/hidden and refreshes selector + Pogo ==="
@@ -192,6 +194,7 @@ $PY install -i "$TMP/sw.img" -o "$TMP/mig-p.img" --payload-dir "$TMP/pay2" \
   --entry "$TMP/linux.uefi" --entry "$TMP/macos.uefi" --entry "$TMP/aux.uefi" --entry "$TMP/shell.uefi" >/dev/null
 cmp "$TMP/mig-c.img" "$TMP/mig-p.img"
 [ "$(jget "$TMP/mig.json" menu_lang)" = en ]
+[ "$(jget "$TMP/mig.json" menu_rotation)" = 90 ]
 "$REPACK" status --device "$TMP/mig-c.img" --payload-dir "$TMP/pay2" > "$TMP/mig-st.json"
 grep -q '"same_selector":true' "$TMP/mig-st.json" && grep -q '"same_pogo":true' "$TMP/mig-st.json"
 "$REPACK" restore --device "$TMP/mig-c.img" --output "$TMP/mig-r.img" >/dev/null
@@ -471,13 +474,27 @@ grep -q '"selector_sha256":"' "$TMP/m-direct-reinst.json"
 [ ! -d "$MSTATE/entries/boot-cache.STALE1" ]
 [ ! -f "$MSTATE/entries/orphan-999.uefi" ]
 [ ! -f "$MSTATE/entries/orphan-999.label" ]
-run_mgr switch menu en > "$TMP/m-lang.json"
+# Simulate a physical portrait display and a secondary display on the same line.
+cat > "$MBIN/dumpsys" <<'EOF'
+#!/bin/sh
+printf '%s\n' 'mViewports=[DisplayViewport{type=INTERNAL, valid=true, isActive=true, displayId=0, physicalPort=0, orientation=3, logicalFrame=Rect()}, DisplayViewport{type=EXTERNAL, valid=true, isActive=true, displayId=1, orientation=1, logicalFrame=Rect()}]'
+EOF
+chmod +x "$MBIN/dumpsys"
+run_mgr switch menu '' 180 > "$TMP/m-lock.json"
+[ "$(jget "$TMP/m-lock.json" menu_rotation)" = 180 ]
+run_mgr switch menu en auto:90 > "$TMP/m-lang.json"
+[ "$(jget "$TMP/m-lang.json" menu_rotation)" = auto:270 ]
 [ "$(jget "$TMP/m-lang.json" menu_lang)" = en ]
 run_mgr install-inactive > "$TMP/m-direct-inact.json"
 "$REQ" status --device "$MBOOT/boot_b" | grep -q '"menu_lang":"en"'
 grep -q '"entry_count":2' "$TMP/m-direct-inact.json"
+[ "$(jget "$TMP/m-direct-inact.json" menu_rotation)" = auto:270 ]
 run_mgr quick-status > "$TMP/m-qs-synced.json"
 grep -q '"ota_state":"pre_reboot_ota_patched"' "$TMP/m-qs-synced.json"
+run_mgr switch menu '' 0 >/dev/null
+run_mgr quick-status > "$TMP/m-angle-stale.json"
+[ "$(jget "$TMP/m-angle-stale.json" ota_state)" = pre_reboot_ota_stale ]
+run_mgr switch menu '' auto:0 >/dev/null
 run_mgr restore-inactive >/dev/null
 
 # 11f. set-usb-charger gating & customize.sh auto-upgrade-on-install ownership check
@@ -499,11 +516,13 @@ run_mgr2() {
 # Without last-check.json, fast-status reports live same_selector/same_pogo + needs_deep_check=true
 run_mgr2 fast-status > "$TMP/m-fs-cold.json"
 [ "$(jget "$TMP/m-fs-cold.json" menu_lang)" = en ]
+[ "$(jget "$TMP/m-fs-cold.json" menu_rotation)" = auto:270 ]
 grep -q '"same_selector":true' "$TMP/m-fs-cold.json"
 grep -q '"same_pogo":true' "$TMP/m-fs-cold.json"
 grep -q '"needs_deep_check":true' "$TMP/m-fs-cold.json"
 run_mgr2 quick-status > "$TMP/m-qs-upgraded.json"
 [ "$(jget "$TMP/m-qs-upgraded.json" menu_lang)" = en ]
+[ "$(jget "$TMP/m-qs-upgraded.json" menu_rotation)" = auto:270 ]
 grep -q '"same_selector":true' "$TMP/m-qs-upgraded.json"
 grep -q '"same_pogo":true' "$TMP/m-qs-upgraded.json"
 grep -q '"target":2' "$TMP/m-qs-upgraded.json"
@@ -545,6 +564,7 @@ run_mgr3() {
     sh "$MMOD3/manager.sh" "$@"
 }
 must_fail run_mgr3 switch menu en
+must_fail run_mgr3 switch menu '' 90
 must_fail run_mgr3 set-usb-charger 1
 run_mgr3 set-usb-charger 0 | grep -q '"usb_charger_mode":false'
 # On stock BOOT, auto-upgrade-on-install MUST return skip:not_wrapped and leave BOOT untouched

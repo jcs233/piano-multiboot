@@ -6,6 +6,7 @@
 #include "BootRequest.h"
 #include "EarlyPogo.h"
 #include "MenuKeys.h"
+#include "SplashRotation.h"
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -249,7 +250,75 @@ static void test_menu_shortcuts(void) {
   assert(PianoMenuVolumeEvent(&keys, up, 0, 4400, 1000) == PIANO_POGO_EV_NONE);
 }
 
+/* Simulated ABL scanout. The mark and footer are composed in logical screen
+ * coordinates, independently of the selector's blitter or detection probes. */
+static void splash_box(unsigned turn, int x, int y, int w, int h, uint32_t color) {
+  for (int row = y; row < y + h; ++row) {
+    for (int col = x; col < x + w; ++col) {
+      int px = col, py = row;
+      for (unsigned r = turn; r; --r) {
+        int next = (r % 2 ? 3200 : 2136) - 1 - py;
+        py = px;
+        px = next;
+      }
+      assert(px >= 0 && px < 3200 && py >= 0 && py < 2136);
+      gFb[3200 * py + px] = color;
+    }
+  }
+}
+
+static void splash_mark(unsigned turn, int scale, uint32_t badge, uint32_t ink) {
+  int x = (turn & 1 ? 1068 : 1600) - 12 * scale;
+  int y = (turn & 1 ? 1600 : 1068) - 12 * scale - 49;
+  if (badge) splash_box(turn, x, y, 24 * scale, 24 * scale, badge);
+  splash_box(turn, x + 5 * scale, y + 7 * scale, 2 * scale, 10 * scale, ink);
+  splash_box(turn, x + 5 * scale, y + 7 * scale, 9 * scale, 2 * scale, ink);
+  splash_box(turn, x + 9 * scale, y + 11 * scale, 2 * scale, 6 * scale, ink);
+  splash_box(turn, x + 13 * scale, y + 8 * scale, 2 * scale, 9 * scale, ink);
+  splash_box(turn, x + 17 * scale, y + 7 * scale, 2 * scale, 10 * scale, ink);
+}
+
+static void splash_footer(unsigned turn) {
+  int cx = turn & 1 ? 1068 : 1600;
+  int height = turn & 1 ? 3200 : 2136;
+  for (int i = -6; i <= 6; ++i)
+    splash_box(turn, cx + 26 * i, height - 224, 14, 48, 0xEEEEEE);
+  splash_box(turn, cx - 32, 140, 64, 64, 0xFFFFFF); /* unlock icon */
+}
+
+static void test_splash_rotation(void) {
+  assert(PianoSplashRotation(NULL, 2) == 2);
+  for (unsigned turn = 0; turn < 4; ++turn) {
+    unsigned fallback = (turn + 1) & 3;
+    memset(gFb, 0, sizeof(gFb));
+    assert(PianoSplashRotation(gFb, fallback) == fallback);
+    splash_footer(turn);
+    assert(PianoSplashRotation(gFb, fallback) == fallback); /* no central mark */
+    splash_box(turn, (turn & 1 ? 1068 : 1600) - 120, (turn & 1 ? 1600 : 1068) - 120, 240, 240, 0xFFFFFF);
+    assert(PianoSplashRotation(gFb, fallback) == turn);
+    for (int scale = 6; scale <= 22; scale += 4) {
+      memset(gFb, 0, sizeof(gFb));
+      splash_mark(turn, scale, 0xFF6700, 0xFFFFFF);
+      assert(PianoSplashRotation(gFb, fallback) == turn);
+      assert(PianoSplashRotation(gFb, 4 | fallback) == fallback); /* explicit lock */
+      splash_footer(turn);
+      assert(PianoSplashRotation(gFb, fallback) == turn);
+      memset(gFb, 0, sizeof(gFb));
+      splash_mark(turn, scale, 0xFFFFFF, 0x000000);
+      assert(PianoSplashRotation(gFb, fallback) == turn);
+      splash_footer((turn + 2) & 3);
+      assert(PianoSplashRotation(gFb, fallback) == fallback); /* conflicting cues */
+      memset(gFb, 0, sizeof(gFb));
+      splash_mark(turn, scale, 0, 0xFFFFFF);
+      assert(PianoSplashRotation(gFb, fallback) == turn);
+    }
+    memset(gFb, 0xFF, sizeof(gFb));
+    assert(PianoSplashRotation(gFb, fallback) == fallback);
+  }
+}
+
 int main(void) {
+  test_splash_rotation();
   test_menu_shortcuts();
   /* 1. Metadata validation across 1..6 entries */
   for (unsigned n = 1; n <= PIANO_MAX_ENTRIES; ++n) {
@@ -307,12 +376,21 @@ int main(void) {
     PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
     assert(rt == 2 && rh == (1U << 1) && rf == PIANO_BOOT_REQ_FLAG_USB_CHARGER);
     /* Language padding never changes record validity, target or charging. */
-    PianoBootPageSetLanguage(pages, PIANO_BOOT_SETTING_ENGLISH);
+    PianoBootPageSetPreferences(pages, PIANO_BOOT_SETTING_ENGLISH);
     PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
     assert(rt == 2 && rh == 2 && rf == (PIANO_BOOT_SETTING_ENGLISH | PIANO_BOOT_REQ_FLAG_USB_CHARGER));
     pages[68] ^= 1;
     PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
     assert(rt == 2 && rh == 2 && rf == PIANO_BOOT_REQ_FLAG_USB_CHARGER);
+    for (unsigned rotation = 0; rotation < 8; ++rotation) {
+      uint32_t settings = PIANO_BOOT_SETTING_ENGLISH | (rotation << PIANO_BOOT_ROTATION_SHIFT);
+      PianoBootPageSetPreferences(pages, settings);
+      PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
+      assert(rt == 2 && rh == 2 && rf == (settings | PIANO_BOOT_REQ_FLAG_USB_CHARGER));
+      pages[76] ^= 1;
+      PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
+      assert(rt == 2 && rh == 2 && rf == (PIANO_BOOT_SETTING_ENGLISH | PIANO_BOOT_REQ_FLAG_USB_CHARGER));
+    }
     /* Unknown flag bit rejected -> falls back to valid page 1 */
     make_req_v3(pages, gen, 30, 3, 0, 0x80U);
     PianoBootRequestReadFull(pages, gen, 6, &rt, &rh, &rf);
@@ -448,6 +526,22 @@ int main(void) {
     for (size_t p = 0; p < 3200U * 2136U; p += 17) if (gFb[p]) ++nz;
     assert(nz > 100000);
   }
+  /* The display buffer is always native landscape, with no extra allocation.
+   * Check every pixel of opposite rotations and the partial-update path. */
+  for (unsigned n = 2; n <= 6; ++n) {
+    PIANO_MULTI_META m = make_meta(n);
+    for (unsigned turn = 0; turn <= 1; ++turn) {
+      PianoEarlySetMenuRotation(turn);
+      PianoEarlyRenderPreviewMeta(&m, 0U, n - 1, 5, 1000, PIANO_POGO_STATE_READY, 0, 0);
+      memcpy(reference, gFb, sizeof(gFb));
+      PianoEarlySetMenuRotation(turn + 2);
+      PianoEarlyRenderPreviewMeta(&m, 0U, n - 1, 5, 1000, PIANO_POGO_STATE_READY, 0, 0);
+      PianoEarlyPreviewEntrance(n - 1, PIANO_POGO_STATE_READY, 90);
+      PianoEarlyPreviewEntrance(n - 1, PIANO_POGO_STATE_READY, 260);
+      for (size_t i = 0; i < 3200 * 2136; ++i) assert(gFb[i] == reference[3200 * 2136 - 1 - i]);
+    }
+  }
+  PianoEarlySetMenuRotation(0);
   /* Repainting the same selection in a different language updates all text regions. */
   assert(!PianoEarlyMenuEnglish());
   PianoEarlyRenderPreviewMeta(&m6, 0U, 2U, 5, 1000, PIANO_POGO_STATE_READY, 0, 0);

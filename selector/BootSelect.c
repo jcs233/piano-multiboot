@@ -485,6 +485,7 @@ int PianoBootSelectEntry(const PIANO_MULTI_META *M, const void *Fdt, uint64_t Ba
   }
 
 #ifdef PIANO_EARLY_SPLASH
+  PianoEarlySetMenuRotation(RequestFlags >> PIANO_BOOT_ROTATION_SHIFT);
   PianoEarlySetMenuEnglish((RequestFlags & PIANO_BOOT_SETTING_ENGLISH) != 0U);
 #endif
 

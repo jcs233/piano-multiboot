@@ -24,6 +24,17 @@ This fork of [SKI-NIGHT/piano-multiboot](https://github.com/SKI-NIGHT/piano-mult
 
 The status card shows the saved default. Selecting a different option marks it as unsaved. **Save & Reboot** shows the target for confirmation. In the boot menu, use the volume keys to select, tap Power to start, or briefly press and release both volume keys to pause or resume. With a keyboard, use arrows or number keys to select, `Enter` to start and `Esc` to pause or resume.
 
+### Boot menu orientation
+
+In **Boot → Boot menu orientation**, the default is **Follow Xiaomi logo**. If the control is disabled after an upgrade, use **Sync Boot Components** first.
+
+- The chooser samples the inherited Xiaomi splash in memory once before the menu appears. It estimates the angle from the Mi mark and footer, then keeps it for that boot. Detection does not write storage.
+- A blank or ambiguous splash falls back to the screen angle captured by **Save** or **Save & Reboot** in the WebUI. Without a saved angle the fallback is landscape. You can also lock the menu at 0°, 90°, 180° or 270°.
+- Detection depends on what the firmware leaves in the framebuffer. Display-controller rotation can leave the original pixels unchanged. Tests cover simulated splash screens. Hardware verification is pending. To check, save automatic mode in landscape, cold boot in portrait and compare the logo and menu orientations.
+- The PC tool accepts `--menu-rotation` on `install` and `switch`. For example, `auto:90` uses portrait if detection fails. `90` locks the menu to portrait.
+
+[Portrait chooser preview](docs/screenshots/selector-portrait-en.png)
+
 ### Boot menu language
 
 - **Save a default** in WebUI under **Boot → Boot menu language**. Select **简体中文** (Simplified Chinese, the default) or **English**, then tap **Save**. The top-right language button changes only the WebUI.

@@ -22,6 +22,7 @@ async function test(browser) {
   assert.equal(await page.isVisible('#btn-reboot'), false);
   assert.equal(await page.isVisible('.mode-empty'), false);
   await page.addInitScript(() => {
+    Object.defineProperty(screen.orientation, 'angle', { configurable: true, value: 90 });
     const entries = [
       { id: 0, icon: 'android', kind: 'android', name: 'ANDROID' },
       { id: 1, icon: 'windows', kind: 'auxos', name: 'WINDOWS', payload_bytes: 14800000 },
@@ -30,7 +31,7 @@ async function test(browser) {
     const state = window.device = {
       wrapped: true, generation: 'g1', sequence: 1, slot: '_a', target: 0, target_name: 'menu',
       entries, kernel_matches_running: true, same_entries: true, same_selector: true, same_pogo: true,
-      usb_charger_mode: true, menu_lang: 'zh', boot_used_bytes: 72440000, boot_max_bytes: 100663296,
+      usb_charger_mode: true, menu_lang: 'zh', menu_rotation: 'auto:0', boot_used_bytes: 72440000, boot_max_bytes: 100663296,
       config_entries: entries.slice(1).map(e => ({ ...e, source_label: e.id === 1 ? 'AuxiliaryOS.img' : 'SunUEFI.uefi' })),
     };
     window.calls = [];
@@ -44,7 +45,9 @@ async function test(browser) {
       else if (action === 'switch') {
         state.target = 2;
         state.target_name = 'windows';
-        const pref = cmd.match(/'(zh|en)'$/);
+        const pref = cmd.match(/'(zh|en)'/);
+        const angle = cmd.match(/'((?:auto:)?(?:0|90|180|270))'$/);
+        if (angle) state.menu_rotation = angle[1];
         if (pref) state.menu_lang = pref[1];
         reply(state);
       }
@@ -65,7 +68,10 @@ async function test(browser) {
   await page.click('[data-target=menu]');
   const selectedLanguage = () => page.getAttribute('[data-menu-lang][aria-pressed=true]', 'data-menu-lang');
   assert.equal(await selectedLanguage(), 'zh');
+  assert.equal(await page.inputValue('#menu-rotation'), 'auto');
   await shot('web-boot');
+  await page.selectOption('#menu-rotation', '270');
+  assert(await page.isVisible('#rotation-draft'));
   await page.click('[data-menu-lang=en]');
   assert(await page.isVisible('#menu-lang-draft'));
   assert.equal(await page.evaluate(() => calls.length), 2);
@@ -75,6 +81,7 @@ async function test(browser) {
   assert.equal(await selected(), 'entry:1');
   assert.equal(await selectedLanguage(), 'en');
   await page.click('#btn-reboot');
+  assert.match(await page.innerText('#modal-body'), /270°/);
   assert.match(await page.innerText('#modal-body'), /English/);
   assert.match(await page.innerText('#modal-body'), /WINDOWS/);
   await page.keyboard.press('Escape');
@@ -82,7 +89,13 @@ async function test(browser) {
   assert.equal(await page.evaluate(() => calls.some(c => c.includes('switch-reboot'))), false);
   await page.click('#btn-save');
   await page.waitForFunction(() => document.getElementById('chip-route').textContent === 'WINDOWS');
-  assert.match(await page.evaluate(() => calls.at(-1)), /switch 'entry:1' 'en'$/);
+  assert.match(await page.evaluate(() => calls.at(-1)), /switch 'entry:1' 'en' '270'$/);
+  assert.equal(await page.isVisible('#rotation-draft'), false);
+  assert.equal(await page.inputValue('#menu-rotation'), '270');
+  await page.selectOption('#menu-rotation', 'auto');
+  await page.click('#btn-save');
+  await page.waitForFunction(() => device.menu_rotation === 'auto:90');
+  assert.match(await page.evaluate(() => calls.at(-1)), /switch 'entry:1' '' 'auto:90'$/);
   assert.equal(await page.isVisible('#menu-lang-draft'), false);
   await page.click('#btn-refresh');
   await page.waitForSelector('#btn-refresh:enabled');
@@ -125,6 +138,7 @@ async function test(browser) {
   await page.evaluate(() => { device.same_selector = false; });
   await page.click('#btn-refresh');
   await page.waitForSelector('#btn-refresh:enabled');
+  assert(await page.isDisabled('#menu-rotation'));
   assert(await page.isDisabled('[data-menu-lang=en]'));
   assert(await page.isDisabled('[data-menu-lang=zh]'));
   await page.evaluate(() => Object.assign(device, { same_selector: true, wrapped: false, ota_state: 'not_installed', entries: [], config_entries: [] }));
@@ -132,6 +146,7 @@ async function test(browser) {
   await page.waitForSelector('.mode-empty');
   assert.equal(await page.isVisible('#btn-save'), false);
   assert.equal(await page.isVisible('#menu-lang-row'), false);
+  assert.equal(await page.isVisible('#rotation-row'), false);
   await shot('web-stock');
   assert.equal(await page.isVisible('#btn-ota-action'), false);
   await page.click('.mode-empty button');

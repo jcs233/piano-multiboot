@@ -373,7 +373,10 @@ REQ_FLAG_USB_CHARGER = 1 << 0
 REQ_FLAG_MASK = REQ_FLAG_USB_CHARGER
 # PMEN is stored in the page padding, never in the on-disk v3 flags.
 SETTING_ENGLISH = 1 << 1
-SETTINGS_MASK = REQ_FLAG_MASK | SETTING_ENGLISH
+ROTATIONS = ("auto:0", "auto:90", "auto:180", "auto:270", "0", "90", "180", "270")
+ROTATION_SHIFT = 2
+ROTATION_MASK = 7 << ROTATION_SHIFT
+SETTINGS_MASK = REQ_FLAG_MASK | SETTING_ENGLISH | ROTATION_MASK
 
 
 def _parse_one_request_page(page: bytes, generation: bytes, entry_count: int) -> Optional[Tuple[int, int, int, int]]:
@@ -406,6 +409,10 @@ def _parse_one_request_page(page: bytes, generation: bytes, entry_count: int) ->
         return None
     if page[64:68] == b"PMEN" and page[68:72] == page[36:40]:
         rflags |= SETTING_ENGLISH
+    if len(page) >= 80 and page[72:75] == b"PMR" and 48 <= page[75] <= 55:
+        tag, check = struct.unpack_from("<II", page, 72)
+        if check == stored_crc ^ tag:
+            rflags |= (page[75] - 48) << ROTATION_SHIFT
     return (seq, target, hmask & ((1 << entry_count) - 1), rflags)
 
 
@@ -438,6 +445,11 @@ def make_request_page_v2(generation: bytes, seq: int, target: int, hidden_mask: 
     struct.pack_into("<I", page, 36, request_crc32(page))
     if request_flags & SETTING_ENGLISH:
         page[64:72] = b"PMEN" + page[36:40]
+    rotation = (request_flags & ROTATION_MASK) >> ROTATION_SHIFT
+    if rotation:
+        tag = b"PMR" + bytes([48 + rotation])
+        page[72:76] = tag
+        page[76:80] = bytes(x ^ y for x, y in zip(page[36:40], tag))
     return bytes(page)
 
 
@@ -2164,6 +2176,7 @@ def inspect_boot_image(data: bytes, pdir: Optional[Path] = None) -> dict:
             "hidden_mask": hmask,
             "usb_charger_mode": bool(rflags & REQ_FLAG_USB_CHARGER),
             "menu_lang": "en" if rflags & SETTING_ENGLISH else "zh",
+            "menu_rotation": ROTATIONS[(rflags & ROTATION_MASK) >> ROTATION_SHIFT],
             "sequence": seq,
             "active_request_page": active_pg,
             "generation": meta.bundle_sha256[:16].hex(),
@@ -2415,6 +2428,8 @@ def cmd_install(args: argparse.Namespace) -> int:
     rflags = prev_f & SETTINGS_MASK
     if getattr(args, "usb_charger", None) is not None:
         rflags = (rflags | REQ_FLAG_USB_CHARGER) if args.usb_charger else (rflags & ~REQ_FLAG_USB_CHARGER)
+    if getattr(args, "menu_rotation", None) is not None:
+        rflags = (rflags & ~ROTATION_MASK) | (ROTATIONS.index(args.menu_rotation) << ROTATION_SHIFT)
     if getattr(args, "menu_lang", None) is not None:
         rflags = (rflags | SETTING_ENGLISH) if args.menu_lang == "en" else (rflags & ~SETTING_ENGLISH)
 
@@ -2615,6 +2630,8 @@ def cmd_switch(args: argparse.Namespace) -> int:
         hmask &= ~(1 << idx)
     if args.usb_charger is not None:
         rflags = (rflags | REQ_FLAG_USB_CHARGER) if args.usb_charger else (rflags & ~REQ_FLAG_USB_CHARGER)
+    if getattr(args, "menu_rotation", None) is not None:
+        rflags = (rflags & ~ROTATION_MASK) | (ROTATIONS.index(args.menu_rotation) << ROTATION_SHIFT)
     if getattr(args, "menu_lang", None) is not None:
         rflags = (rflags | SETTING_ENGLISH) if args.menu_lang == "en" else (rflags & ~SETTING_ENGLISH)
 
@@ -2727,6 +2744,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--hidden-mask", help="Initial hidden bitmask (e.g. 0x4)")
     s.add_argument("--hide", action="append", help="Hide secondary entry (by index 1..5 or name; repeatable)")
     s.add_argument("--show", action="append", help="Show secondary entry (by index 1..5 or name; repeatable)")
+    s.add_argument("--menu-rotation", choices=ROTATIONS, help="Clockwise menu angle or auto:ANGLE snapshot")
     s.add_argument("--menu-lang", choices=("zh", "en"), help="Default Pre-UEFI chooser language")
     s.add_argument("--usb-charger", type=int, choices=(0, 1), help="Force off-mode charging on cold USB charger wakeup (0 or 1)")
     s.add_argument("--direct-windows", type=int, choices=(0, 1), help="Set Windows direct boot for AuxiliaryOS")
@@ -2801,6 +2819,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--hidden-mask", help="Explicit hidden bitmask (e.g. 0x6)")
     s.add_argument("--hide", action="append", help="Hide entry (index 1..5 or name; repeatable)")
     s.add_argument("--show", action="append", help="Show entry (index 1..5 or name; repeatable)")
+    s.add_argument("--menu-rotation", choices=ROTATIONS, help="Clockwise menu angle or auto:ANGLE snapshot")
     s.add_argument("--menu-lang", choices=("zh", "en"), help="Default Pre-UEFI chooser language")
     s.add_argument("--usb-charger", type=int, choices=(0, 1), help="Force off-mode charging on cold USB charger wakeup (0 or 1)")
     s.add_argument("--json", action="store_true")

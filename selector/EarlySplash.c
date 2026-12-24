@@ -8,6 +8,7 @@
 #include "EarlyPogo.h"
 #include "MenuGlyphs.h"
 #include "MenuKeys.h"
+#include "SplashRotation.h"
 
 #ifndef PIANO_HOST_TEST
 void *memset(void *Target, int Value, unsigned long Bytes) {
@@ -23,13 +24,11 @@ void *memcpy(void *Target, const void *Source, unsigned long Bytes) {
 }
 #endif
 
-#define FRAME_WIDTH  3200U
-#define FRAME_HEIGHT 2136U
 #define FRAME_BASE   0xFC800000ULL
 
 #ifdef PIANO_HOST_FRAME_PTR
 extern uint32_t *PianoHostFrameBuffer;
-static uint32_t gHostBackBuf[FRAME_WIDTH * FRAME_HEIGHT];
+static uint32_t gHostBackBuf[PANEL_W * PANEL_H];
 static uint32_t gHostSprites[6000000];
 static uint8_t  gHostMask[224 * 224];
 #define GET_HW_FB()   ((uint32_t *)PianoHostFrameBuffer)
@@ -71,7 +70,8 @@ typedef struct {
   int32_t      CardW;
   int32_t      CardH;
   int32_t      CardGap;
-  int32_t      CardX0;
+  int32_t      Columns;
+  int32_t      RowGap;
   int32_t      CardYIdl;
   int32_t      SprW;
   int32_t      SprH;
@@ -85,7 +85,7 @@ typedef struct {
 static UI_LAYOUT gLayout = {
   .CardCount = 1U,
   .Cards = { { 0U, PIANO_ENTRY_KIND_ANDROID, PIANO_ICON_ANDROID, 0x3DDC84U, "ANDROID" } },
-  .CardW = 816, .CardH = 780, .CardGap = 80, .CardX0 = 1192, .CardYIdl = 668,
+  .CardW = 816, .CardH = 780, .CardGap = 80, .Columns = 1, .CardYIdl = 668,
   .SprW = 848, .SprH = 836, .IconBox = 220, .IconY = 176, .TitleY = 480, .TitleH = 52
 };
 
@@ -93,7 +93,6 @@ static UI_LAYOUT gLayout = {
 #define CARD_W        (gLayout.CardW)
 #define CARD_H        (gLayout.CardH)
 #define CARD_GAP      (gLayout.CardGap)
-#define CARD_X0       (gLayout.CardX0)
 #define CARD_Y_IDL    (gLayout.CardYIdl)
 #define SPR_W         (gLayout.SprW)
 #define SPR_H         (gLayout.SprH)
@@ -101,6 +100,20 @@ static UI_LAYOUT gLayout = {
 #define ICON_Y        (gLayout.IconY)
 #define TITLE_Y       (gLayout.TitleY)
 #define TITLE_H       (gLayout.TitleH)
+
+/* The physical DPU buffer always has a 3200-pixel stride. Only the logical
+ * back buffer changes shape. The nonzero sentinel keeps state out of .bss. */
+static uint32_t gOrientation = 8U;
+#define ROTATION (gOrientation & 3U)
+#define PORTRAIT (gOrientation & 1U)
+#define FRAME_WIDTH  (PORTRAIT ? PANEL_H : PANEL_W)
+#define FRAME_HEIGHT (PORTRAIT ? PANEL_W : PANEL_H)
+#define CENTER_X ((int32_t)FRAME_WIDTH / 2)
+#define BOTTOM_SHIFT ((int32_t)FRAME_HEIGHT - (int32_t)PANEL_H)
+
+void PianoEarlySetMenuRotation(unsigned Preference) {
+  gOrientation = 8U | (Preference & 7U);
+}
 
 static void CopyCardName(char Dst[16], const char *Src) {
   unsigned Len = 0U;
@@ -161,8 +174,22 @@ static void ConfigureLayoutFromMeta(const PIANO_MULTI_META *Meta, uint32_t Hidde
   gLayout.CardGap = Sizes[N - 1U].Gap;
   gLayout.IconBox = Sizes[N - 1U].Icon;
   gLayout.TitleH  = Sizes[N - 1U].Title;
-  gLayout.CardX0 = ((int32_t)FRAME_WIDTH - (int32_t)N * (CARD_W + CARD_GAP) + CARD_GAP) / 2;
+  gLayout.Columns = (int32_t)N;
+  gLayout.RowGap = 0;
   gLayout.CardYIdl = 1058 - CARD_H / 2;
+  if (PORTRAIT) {
+    /* The last row is centered independently. Vertical dirty rectangles include
+     * both the 88-pixel entrance slide and the active card's extra height. */
+    gLayout.Columns = N <= 2U ? 1 : 2;
+    gLayout.RowGap = 176;
+    gLayout.CardW = N <= 2U ? 940 : N <= 4U ? 800 : 700;
+    gLayout.CardH = N <= 4U ? 728 : 540;
+    gLayout.CardGap = 64;
+    gLayout.IconBox = N <= 4U ? 216 : 184;
+    gLayout.TitleH = N <= 4U ? 52 : 42;
+    int32_t Rows = ((int32_t)N + gLayout.Columns - 1) / gLayout.Columns;
+    gLayout.CardYIdl = 1530 - (Rows * CARD_H + (Rows - 1) * gLayout.RowGap) / 2;
+  }
   gLayout.IconY = CARD_H * 37 / 100 - ICON_BOX / 2;
   gLayout.TitleY = CARD_H * 62 / 100;
   gLayout.SprW = gLayout.CardW + SPR_PAD * 2;
@@ -210,11 +237,27 @@ static inline uint32_t LerpRgb(uint32_t C0, uint32_t C1, uint32_t T255) {
   return (R << 16) | (G << 8) | B;
 }
 
+/* Direct splash/error drawing can run after the UI cache has been reused by
+ * the OS loader. Map those pixels in place without touching the staging area. */
+static inline size_t PanelOffset(uint32_t X, uint32_t Y) {
+  switch (ROTATION) {
+    case 1: return X * PANEL_W + PANEL_W - 1U - Y;
+    case 2: return (PANEL_H - 1U - Y) * PANEL_W + PANEL_W - 1U - X;
+    case 3: return (PANEL_H - 1U - X) * PANEL_W + Y;
+    default: return Y * PANEL_W + X;
+  }
+}
+
+static inline size_t PixelOffset(uint32_t *Buf, int32_t Stride, int32_t X, int32_t Y) {
+  if (Buf == GET_HW_FB()) return PanelOffset((uint32_t)X, (uint32_t)Y);
+  return (size_t)Y * (size_t)Stride + (size_t)X;
+}
+
 /* Porter-Duff source-over into an ARGB (top byte = alpha) canvas */
 static inline void CanvasBlendArgb(uint32_t *Buf, int32_t Stride, int32_t W, int32_t H,
                                    int32_t X, int32_t Y, uint32_t Color, uint32_t Sa, int HasAlpha) {
   if (Sa == 0U || X < 0 || Y < 0 || X >= W || Y >= H) return;
-  uint32_t *P = &Buf[(uint32_t)Y * (uint32_t)Stride + (uint32_t)X];
+  uint32_t *P = &Buf[PixelOffset(Buf, Stride, X, Y)];
   if (!HasAlpha) {
     *P = (Sa >= 255U) ? (Color & 0xFFFFFFU) : LerpRgb(*P, Color, Sa);
     return;
@@ -292,7 +335,7 @@ static void DrawRoundedRect(const UI_CANVAS *Cv, int32_t X, int32_t Y, int32_t W
 
     for (int32_t Px = Bx0; Px < Bx1; ++Px) {
       if (InMidY && Px >= InX0 && Px < InX1) {
-        if (FillAlpha >= 255U) Cv->Buf[(uint32_t)Py * (uint32_t)Cv->Stride + (uint32_t)Px] = SolidFill;
+        if (FillAlpha >= 255U) Cv->Buf[PixelOffset(Cv->Buf, Cv->Stride, Px, Py)] = SolidFill;
         else if (FillAlpha > 0U) CanvasBlendArgb(Cv->Buf, Cv->Stride, Cv->W, Cv->H, Px, Py, RowFill, FillAlpha, Cv->HasAlpha);
         continue;
       }
@@ -814,27 +857,30 @@ static void FillBgGradientRect(uint32_t *Dst, int32_t X, int32_t Y, int32_t W, i
   if (X1 <= X0 || Y1 <= Y0) return;
   for (int32_t Py = Y0; Py < Y1; ++Py) {
     uint32_t C = BackgroundRow((uint32_t)Py);
-    uint32_t *Row = Dst + (size_t)Py * FRAME_WIDTH;
-    for (int32_t Px = X0; Px < X1; ++Px) Row[Px] = C;
+    if (Dst == GET_HW_FB() && ROTATION) {
+      for (int32_t Px = X0; Px < X1; ++Px) Dst[PanelOffset(Px, Py)] = C;
+    } else {
+      uint32_t *Row = Dst + (size_t)Py * FRAME_WIDTH;
+      for (int32_t Px = X0; Px < X1; ++Px) Row[Px] = C;
+    }
   }
 }
 
-static void DrawHeaderRegionAlpha(uint32_t *Dst, uint32_t Alpha, int PushHw);
 static void CopyBufRect(uint32_t *Dst, const uint32_t *Src, int32_t X, int32_t Y, int32_t W, int32_t H);
 
 static void DrawHeaderRegionAlpha(uint32_t *Dst, uint32_t Alpha, int PushHw) {
   FillBgGradientRect(Dst, 180, 108, 820, 104);
-  FillBgGradientRect(Dst, 1040, 380, 1120, 108);
+  FillBgGradientRect(Dst, CENTER_X - 560, 380, 1120, 108);
   if (Alpha > 0U) {
     UI_CANVAS Cv = { Dst, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
     DrawPianoMark(&Cv, 238, 160, Alpha);
     DrawTextAA(&Cv, "PIANO MULTIBOOT", 312, 144, 32, STROKE_MEDIUM(32), TRACK_NORMAL, UI_TEXT, Alpha);
-    DrawTextCentered(&Cv, UI_TEXT_FOR("选择启动系统", "CHOOSE A SYSTEM"), (int32_t)FRAME_WIDTH / 2, 402,
+    DrawTextCentered(&Cv, UI_TEXT_FOR("选择启动系统", "CHOOSE A SYSTEM"), CENTER_X, 402,
                      60, STROKE_MEDIUM(60), 10, UI_TEXT, Alpha);
   }
   if (PushHw) {
     CopyBufRect(GET_HW_FB(), Dst, 180, 108, 820, 104);
-    CopyBufRect(GET_HW_FB(), Dst, 1040, 380, 1120, 108);
+    CopyBufRect(GET_HW_FB(), Dst, CENTER_X - 560, 380, 1120, 108);
   }
 }
 
@@ -846,28 +892,60 @@ static void DrawStaticBackgroundAndHeader(uint32_t *Dst) {
 /* ============================================================================
  * Fast Dirty-Rect Blitting & Sprite Compositing (60fps)
  * ============================================================================ */
+typedef struct { int32_t X, Y, W, H; } PANEL_RECT;
+
+static PANEL_RECT PanelRect(int32_t X, int32_t Y, int32_t W, int32_t H) {
+  switch (ROTATION) {
+    case 1: return (PANEL_RECT){ (int32_t)PANEL_W - Y - H, X, H, W };
+    case 2: return (PANEL_RECT){ (int32_t)PANEL_W - X - W, (int32_t)PANEL_H - Y - H, W, H };
+    case 3: return (PANEL_RECT){ Y, (int32_t)PANEL_H - X - W, H, W };
+    default: return (PANEL_RECT){ X, Y, W, H };
+  }
+}
+
+#if defined(__aarch64__) && !defined(PIANO_HOST_FRAME_PTR)
+static void FlushPanelRect(PANEL_RECT R) {
+  uint32_t *Row = GET_HW_FB() + R.Y * PANEL_W + R.X;
+  for (int32_t I = 0; I < R.H; ++I)
+    PianoBootSelectCleanInvalPoC(Row + I * PANEL_W, (uint64_t)R.W * 4U);
+}
+#endif
+
+/* Only transpose the dirty region. Small strips keep the source cache lines
+ * hot while writes stay contiguous on the fixed-stride hardware panel. */
 static void CopyBufRect(uint32_t *Dst, const uint32_t *Src, int32_t X, int32_t Y, int32_t W, int32_t H) {
-  int32_t X0 = IMax(0, X) & ~15;
-  int32_t Y0 = IMax(0, Y);
+  int32_t X0 = IMax(0, X) & ~15, Y0 = IMax(0, Y);
   int32_t X1 = IMin((int32_t)FRAME_WIDTH, (X + W + 15) & ~15);
   int32_t Y1 = IMin((int32_t)FRAME_HEIGHT, Y + H);
   if (X1 <= X0 || Y1 <= Y0) return;
-  uint32_t Wp = (uint32_t)(X1 - X0), Hp = (uint32_t)(Y1 - Y0);
-  size_t Off = (size_t)Y0 * FRAME_WIDTH + (size_t)X0;
+  PANEL_RECT R = PanelRect(X0, Y0, X1 - X0, Y1 - Y0);
+  uint32_t *Out = Dst + R.Y * PANEL_W + R.X;
+  if (!ROTATION) {
+    const uint32_t *In = Src + Y0 * PANEL_W + X0;
 #if defined(__aarch64__) && !defined(PIANO_HOST_FRAME_PTR)
-  PianoEarlyBlitRect64(Dst + Off, Src + Off, FRAME_WIDTH, FRAME_WIDTH, Wp, Hp);
-  if (Dst == GET_HW_FB()) {
-    uint64_t RowBytes = (uint64_t)Wp * 4ULL;
-    for (uint32_t R = 0; R < Hp; ++R) {
-      PianoBootSelectCleanInvalPoC(Dst + Off + (size_t)R * FRAME_WIDTH, RowBytes);
+    PianoEarlyBlitRect64(Out, In, PANEL_W, PANEL_W, R.W, R.H);
+#else
+    for (int32_t I = 0; I < R.H; ++I)
+      for (int32_t J = 0; J < R.W; ++J) Out[I * PANEL_W + J] = In[I * PANEL_W + J];
+#endif
+  } else {
+    int32_t Stride = (int32_t)FRAME_WIDTH;
+    int32_t StartX = ROTATION == 1 ? X0 : X1 - 1;
+    int32_t StartY = ROTATION == 3 ? Y0 : Y1 - 1;
+    int32_t Dx = ROTATION == 1 ? -Stride : ROTATION == 3 ? Stride : -1;
+    int32_t Dy = ROTATION == 1 ? 1 : ROTATION == 3 ? -1 : -Stride;
+    const uint32_t *In = Src + StartY * Stride + StartX;
+    for (int32_t B = 0; B < R.W; B += 32) {
+      int32_t End = IMin(B + 32, R.W);
+      for (int32_t I = 0; I < R.H; ++I) {
+        const uint32_t *S = In + I * Dy;
+        uint32_t *D = Out + I * PANEL_W;
+        for (int32_t J = B; J < End; ++J) D[J] = S[J * Dx];
+      }
     }
   }
-#else
-  for (uint32_t R = 0; R < Hp; ++R) {
-    uint32_t *D = Dst + Off + (size_t)R * FRAME_WIDTH;
-    const uint32_t *S = Src + Off + (size_t)R * FRAME_WIDTH;
-    for (uint32_t C = 0; C < Wp; ++C) D[C] = S[C];
-  }
+#if defined(__aarch64__) && !defined(PIANO_HOST_FRAME_PTR)
+  FlushPanelRect(R);
 #endif
 }
 
@@ -895,8 +973,13 @@ static void BlitSpriteOver(uint32_t *Dst, int32_t DstX, int32_t DstY,
 /* Composite one Dock card slot with optional entrance slide + opacity (zero sqrt!). */
 static void CompositeCardSlotEx(unsigned Slot, uint32_t Focus255, uint32_t Alpha255,
                                 int32_t SlideDownPx, int32_t ExtraClearH, int PushHw) {
-  int32_t SlotX = CARD_X0 + (int32_t)Slot * (CARD_W + CARD_GAP) - SPR_PAD;
-  int32_t SlotY = CARD_Y_IDL - CARD_LIFT - SPR_PAD;
+  int32_t Row = (int32_t)Slot / gLayout.Columns;
+  int32_t Col = (int32_t)Slot % gLayout.Columns;
+  int32_t Count = IMin(gLayout.Columns, (int32_t)CARD_COUNT - Row * gLayout.Columns);
+  int32_t Left = CENTER_X - (Count * (CARD_W + CARD_GAP) - CARD_GAP) / 2;
+  int32_t Top = CARD_Y_IDL + Row * (CARD_H + gLayout.RowGap);
+  int32_t SlotX = Left + Col * (CARD_W + CARD_GAP) - SPR_PAD;
+  int32_t SlotY = Top - CARD_LIFT - SPR_PAD;
   int32_t SlotW = SPR_W;
   int32_t SlotH = SPR_H + CARD_LIFT + ExtraClearH;
   uint32_t *Back = GET_BACKBUF();
@@ -904,7 +987,7 @@ static void CompositeCardSlotEx(unsigned Slot, uint32_t Focus255, uint32_t Alpha
 
   if (Alpha255 > 0U) {
     int32_t Lift = (int32_t)((Focus255 * (uint32_t)CARD_LIFT) / 255U);
-    int32_t DrawY = CARD_Y_IDL - Lift - SPR_PAD + SlideDownPx;
+    int32_t DrawY = Top - Lift - SPR_PAD + SlideDownPx;
 
     if (Focus255 < 255U) {
       uint32_t A0 = ((255U - Focus255) * Alpha255 + 127U) / 255U;
@@ -923,7 +1006,7 @@ static void CompositeCardSlot(unsigned Slot, uint32_t Focus255, int PushHw) {
 }
 
 static void DrawStatusPillAlpha(int KbdState, uint32_t Alpha, int PushHw) {
-  int32_t Rx = 2240, Ry = 116, Rw = 780, Rh = 92;
+  int32_t Rx = (int32_t)FRAME_WIDTH - 960, Ry = 116, Rw = 780, Rh = 92;
   uint32_t *Back = GET_BACKBUF();
   FillBgGradientRect(Back, Rx, Ry, Rw, Rh);
   if (Alpha > 0U) {
@@ -935,7 +1018,7 @@ static void DrawStatusPillAlpha(int KbdState, uint32_t Alpha, int PushHw) {
     uint32_t DotCol = KbdState == PIANO_POGO_STATE_READY ? 0x4BDD94U
                     : KbdState == PIANO_POGO_STATE_SYNC ? UI_PAUSED : 0x74ADFFU;
     int32_t Pw = MeasureTextPx(PillText, 24, TRACK_NORMAL) + 108;
-    int32_t Px = 3000 - Pw;
+    int32_t Px = (int32_t)FRAME_WIDTH - 200 - Pw;
     DrawPill(&Cv, Px, 124, Pw, 72, 36, 0x262A33U, Alpha, 0, 0, 0);
     DrawDisc(&Cv, Px + 38, 160, 10, DotCol, Alpha);
     DrawTextAA(&Cv, PillText, Px + 68, 148, 24, STROKE_MEDIUM(24), TRACK_NORMAL, UI_TEXT, Alpha);
@@ -949,7 +1032,7 @@ static void DrawStatusPill(int KbdState, int PushHw) {
 
 static void DrawCountdownTextAlpha(unsigned ActiveSlot, unsigned Seconds, int Paused, int Launching,
                                    uint32_t Alpha, int PushHw) {
-  int32_t Rx = 500, Ry = 1636, Rw = 2200, Rh = 76;
+  int32_t Rx = CENTER_X - 1000, Ry = 1636 + BOTTOM_SHIFT, Rw = 2000, Rh = 76;
   uint32_t *Back = GET_BACKBUF();
   FillBgGradientRect(Back, Rx, Ry, Rw, Rh);
   if (Alpha > 0U) {
@@ -975,7 +1058,7 @@ static void DrawCountdownTextAlpha(unsigned ActiveSlot, unsigned Seconds, int Pa
     }
     while (*Label) Buf[Pos++] = *Label++;
     Buf[Pos] = '\0';
-    DrawTextCentered(&Cv, Buf, (int32_t)FRAME_WIDTH / 2, 1654, 36, STROKE_MEDIUM(36),
+    DrawTextCentered(&Cv, Buf, CENTER_X, Ry + 18, 36, STROKE_MEDIUM(36),
                      TRACK_NORMAL, Launching ? 0x95C2FFU : Paused ? UI_PAUSED : UI_TEXT, Alpha);
   }
   if (PushHw) CopyBufRect(GET_HW_FB(), Back, Rx, Ry, Rw, Rh);
@@ -987,7 +1070,7 @@ static void DrawCountdownText(unsigned ActiveSlot, unsigned Seconds, int Paused,
 
 static void DrawProgressBarAlpha(uint32_t BarColor, unsigned Permille, uint32_t Alpha,
                                  uint32_t Expand255, int PushHw) {
-  const int32_t FullW = 1080, TrackH = 16, FullX = ((int32_t)FRAME_WIDTH - FullW) / 2, TrackY = 1746;
+  const int32_t FullW = 1080, TrackH = 16, FullX = ((int32_t)FRAME_WIDTH - FullW) / 2, TrackY = 1746 + BOTTOM_SHIFT;
   int32_t Rx = FullX - 24, Ry = TrackY - 16, Rw = FullW + 48, Rh = TrackH + 32;
   uint32_t *Back = GET_BACKBUF();
   FillBgGradientRect(Back, Rx, Ry, Rw, Rh);
@@ -1018,23 +1101,23 @@ static int32_t KeyHintWidth(const char *KeyCap, const char *Label) {
   return MeasureTextPx(KeyCap, HINT_H, TRACK_NORMAL) + 48 + 20 + MeasureTextPx(Label, HINT_H, TRACK_NORMAL);
 }
 
-static void DrawKeyHintItem(const UI_CANVAS *Cv, int32_t *CurX, const char *KeyCap,
+static void DrawKeyHintItem(const UI_CANVAS *Cv, int32_t *CurX, int32_t Y, const char *KeyCap,
                             const char *Label, uint32_t Alpha) {
   int32_t Kw = MeasureTextPx(KeyCap, HINT_H, TRACK_NORMAL) + 48;
-  DrawPill(Cv, *CurX, 1868, Kw, 68, 21, 0x25262CU, Alpha, 0, 0, 0);
-  DrawTextCentered(Cv, KeyCap, *CurX + Kw / 2, 1889, HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_TEXT, Alpha);
-  DrawTextAA(Cv, Label, *CurX + Kw + 20, 1889, HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_MUTED, Alpha);
+  DrawPill(Cv, *CurX, Y, Kw, 68, 21, 0x25262CU, Alpha, 0, 0, 0);
+  DrawTextCentered(Cv, KeyCap, *CurX + Kw / 2, Y + 21, HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_TEXT, Alpha);
+  DrawTextAA(Cv, Label, *CurX + Kw + 20, Y + 21, HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_MUTED, Alpha);
   *CurX += KeyHintWidth(KeyCap, Label) + HINT_GAP;
 }
 
 static void DrawFooterHintsAlpha(int KbdReady, int HaveKeys, int Paused, uint32_t Alpha, int PushHw) {
-  int32_t Rx = 180, Ry = 1856, Rw = 2840, Rh = 96;
+  int32_t Rx = 96, Ry = PORTRAIT ? 2860 : 1856, Rw = (int32_t)FRAME_WIDTH - 192, Rh = PORTRAIT ? 212 : 96;
   uint32_t *Back = GET_BACKBUF();
   FillBgGradientRect(Back, Rx, Ry, Rw, Rh);
   if (Alpha > 0U) {
     UI_CANVAS Cv = { Back, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
     if (!HaveKeys && !KbdReady) {
-      DrawTextCentered(&Cv, UI_TEXT_FOR("正在启动", "CONTINUING SAVED STARTUP"), (int32_t)FRAME_WIDTH / 2, 1889,
+      DrawTextCentered(&Cv, UI_TEXT_FOR("正在启动", "CONTINUING SAVED STARTUP"), CENTER_X, Ry + 33,
                        HINT_H, STROKE_MEDIUM(HINT_H), TRACK_NORMAL, UI_MUTED, Alpha);
     } else {
       const char *Select = !KbdReady ? UI_TEXT_FOR("音量 + / -", "VOL + / -") : HaveKeys ? "[ ] / VOL" : "[ ]";
@@ -1047,15 +1130,17 @@ static void DrawFooterHintsAlpha(int KbdReady, int HaveKeys, int Paused, uint32_
       const char *Jump = UI_TEXT_FOR("跳转", "JUMP");
       const char *Toggle = Paused ? UI_TEXT_FOR("继续", "RESUME") : UI_TEXT_FOR("暂停", "PAUSE");
       const char *Numbers = kKeyRangeLabels[CARD_COUNT];
-      int32_t TotalW = KeyHintWidth(Select, Move) + KeyHintWidth(Boot, Go) +
-                       KeyHintWidth(Pause, Toggle) + KeyHintWidth(Language, SwitchTo) + 3 * HINT_GAP;
-      if (KbdReady) TotalW += KeyHintWidth(Numbers, Jump) + HINT_GAP;
-      int32_t X = ((int32_t)FRAME_WIDTH - TotalW) / 2;
-      DrawKeyHintItem(&Cv, &X, Select, Move, Alpha);
-      if (KbdReady) DrawKeyHintItem(&Cv, &X, Numbers, Jump, Alpha);
-      DrawKeyHintItem(&Cv, &X, Boot, Go, Alpha);
-      DrawKeyHintItem(&Cv, &X, Pause, Toggle, Alpha);
-      DrawKeyHintItem(&Cv, &X, Language, SwitchTo, Alpha);
+      int32_t First = KeyHintWidth(Select, Move) + KeyHintWidth(Boot, Go) + HINT_GAP;
+      if (KbdReady) First += KeyHintWidth(Numbers, Jump) + HINT_GAP;
+      int32_t Last = KeyHintWidth(Pause, Toggle) + KeyHintWidth(Language, SwitchTo) + HINT_GAP;
+      int32_t X = CENTER_X - (PORTRAIT ? First : First + Last + HINT_GAP) / 2;
+      int32_t Y = Ry + 12;
+      DrawKeyHintItem(&Cv, &X, Y, Select, Move, Alpha);
+      if (KbdReady) DrawKeyHintItem(&Cv, &X, Y, Numbers, Jump, Alpha);
+      DrawKeyHintItem(&Cv, &X, Y, Boot, Go, Alpha);
+      if (PORTRAIT) { X = CENTER_X - Last / 2; Y += 112; }
+      DrawKeyHintItem(&Cv, &X, Y, Pause, Toggle, Alpha);
+      DrawKeyHintItem(&Cv, &X, Y, Language, SwitchTo, Alpha);
     }
   }
   if (PushHw) CopyBufRect(GET_HW_FB(), Back, Rx, Ry, Rw, Rh);
@@ -1142,11 +1227,7 @@ static void DirectFlushBar(void) {
   if (El == 4ULL) {
     __asm__ volatile("mrs %0, sctlr_el1" : "=r"(Sctlr));
     if (Sctlr & 1ULL) {
-      /* MMU + D-cache ON: push status/error strip (Y=1628..1788) to PoC for DPU scanout
-       * and clean+invalidate the 64 KiB glyph mask before MMU teardown. */
-      PianoBootSelectCleanInvalPoC(
-        (void *)(uintptr_t)(FRAME_BASE + 1628ULL * FRAME_WIDTH * 4ULL),
-        160ULL * FRAME_WIDTH * 4ULL);
+      FlushPanelRect(PanelRect(0, 1628 + BOTTOM_SHIFT, (int32_t)FRAME_WIDTH, 160));
       PianoBootSelectCleanInvalPoC((void *)(uintptr_t)PIANO_UI_MASK_ADDR, 65536ULL);
       return;
     }
@@ -1162,19 +1243,19 @@ void PianoEarlyDrawSplash(const void *Fdt) {
   uint32_t *Hw = GET_HW_FB();
   FillBgGradientRect(Hw, 0, 0, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT);
   UI_CANVAS Cv = { Hw, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
-  DrawPianoMark(&Cv, (int32_t)FRAME_WIDTH / 2, 920, 255U);
-  DrawTextCentered(&Cv, UI_TEXT_FOR("正在启动 MULTIBOOT", "MULTIBOOT  STARTING"), (int32_t)FRAME_WIDTH / 2, 1020,
+  DrawPianoMark(&Cv, CENTER_X, 920 + BOTTOM_SHIFT / 2, 255U);
+  DrawTextCentered(&Cv, UI_TEXT_FOR("正在启动 MULTIBOOT", "MULTIBOOT  STARTING"), CENTER_X, 1020 + BOTTOM_SHIFT / 2,
                    36, STROKE_SEMIBOLD(36), TRACK_WIDE, UI_TEXT, 255U);
   DirectFlushBar();
 }
 
 void PianoEarlyShowError(const char *Message) {
   uint32_t *Hw = GET_HW_FB();
-  FillBgGradientRect(Hw, 600, 1628, 2000, 150);
+  FillBgGradientRect(Hw, CENTER_X - 1000, 1628 + BOTTOM_SHIFT, 2000, 150);
   UI_CANVAS Cv = { Hw, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
-  DrawPill(&Cv, 860, 1636, 1480, 76, 38, 0x261218U, 255U, 2, 0x7F1D1DU, 255U);
+  DrawPill(&Cv, CENTER_X - 740, 1636 + BOTTOM_SHIFT, 1480, 76, 38, 0x261218U, 255U, 2, 0x7F1D1DU, 255U);
   DrawTextCentered(&Cv, Message ? Message : UI_TEXT_FOR("启动失败", "BOOT LOAD FAILED"),
-                   (int32_t)FRAME_WIDTH / 2, 1660, 28, STROKE_MEDIUM(28), TRACK_NORMAL, 0xFCA5A5U, 255U);
+                   CENTER_X, 1660 + BOTTOM_SHIFT, 28, STROKE_MEDIUM(28), TRACK_NORMAL, 0xFCA5A5U, 255U);
   DirectFlushBar();
 }
 
@@ -1184,15 +1265,15 @@ void PianoEarlyStatus(const char *Message, unsigned Percent) {
   uint32_t *Hw = GET_HW_FB();
   UI_CANVAS Cv = { Hw, (int32_t)FRAME_WIDTH, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT, 0 };
   if (Message) {
-    FillBgGradientRect(Hw, 600, 1636, 2000, 76);
-    DrawTextCentered(&Cv, Message, (int32_t)FRAME_WIDTH / 2, 1656,
+    FillBgGradientRect(Hw, CENTER_X - 1000, 1636 + BOTTOM_SHIFT, 2000, 76);
+    DrawTextCentered(&Cv, Message, CENTER_X, 1656 + BOTTOM_SHIFT,
                      32, STROKE_SEMIBOLD(32), TRACK_NORMAL, UI_TEXT, 255U);
   }
   if (Percent > 100U) Percent = 100U;
-  FillBgGradientRect(Hw, 1040, 1730, 1120, 48);
-  DrawPill(&Cv, 1060, 1746, 1080, 16, 8, UI_TRACK, 255U, 0, 0, 0);
+  FillBgGradientRect(Hw, CENTER_X - 560, 1730 + BOTTOM_SHIFT, 1120, 48);
+  DrawPill(&Cv, CENTER_X - 540, 1746 + BOTTOM_SHIFT, 1080, 16, 8, UI_TRACK, 255U, 0, 0, 0);
   int32_t FillW = (int32_t)((1080U * Percent) / 100U);
-  if (FillW >= 16) DrawPill(&Cv, 1060, 1746, FillW, 16, 8, UI_PRIMARY, 255U, 0, 0, 0);
+  if (FillW >= 16) DrawPill(&Cv, CENTER_X - 540, 1746 + BOTTOM_SHIFT, FillW, 16, 8, UI_PRIMARY, 255U, 0, 0, 0);
   DirectFlushBar();
 }
 
@@ -1209,15 +1290,25 @@ static inline uint32_t EaseOutCubic255(uint32_t T) {
  * (captured in SplashSrc) into the chooser background. */
 static void DissolveXiaomiSplashFrame(const uint32_t *SplashSrc, uint32_t T255) {
   uint32_t *Hw = GET_HW_FB();
-  for (uint32_t Y = 0; Y < FRAME_HEIGHT; ++Y) {
-    uint32_t BgC = BackgroundRow(Y);
+  /* Glyph scratch is idle between sprite baking and the first UI frame. */
+  uint32_t *Gradient = (uint32_t *)(void *)GET_MASK();
+  if (PORTRAIT) {
+    for (uint32_t X = 0; X < PANEL_W; ++X)
+      Gradient[X] = BackgroundRow(ROTATION == 1 ? PANEL_W - 1 - X : X);
+  }
+  for (uint32_t Y = 0; Y < PANEL_H; ++Y) {
+    uint32_t BgC = BackgroundRow(ROTATION == 2 ? PANEL_H - 1 - Y : Y);
     uint32_t BlackBlend = LerpRgb(0x000000U, BgC, T255);
     uint64_t BlackPair = (uint64_t)BlackBlend | ((uint64_t)BlackBlend << 32);
-    const uint64_t *Src64 = (const uint64_t *)(const void *)(SplashSrc + (size_t)Y * FRAME_WIDTH);
-    uint64_t *Dst64 = (uint64_t *)(void *)(Hw + (size_t)Y * FRAME_WIDTH);
-    for (uint32_t X2 = 0; X2 < FRAME_WIDTH / 2U; ++X2) {
+    const uint64_t *Src64 = (const uint64_t *)(const void *)(SplashSrc + (size_t)Y * PANEL_W);
+    uint64_t *Dst64 = (uint64_t *)(void *)(Hw + (size_t)Y * PANEL_W);
+    for (uint32_t X2 = 0; X2 < PANEL_W / 2U; ++X2) {
       uint64_t Pair = Src64[X2];
-      if (Pair == 0ULL) {
+      if (PORTRAIT) {
+        uint32_t Lo = LerpRgb((uint32_t)Pair & 0xFFFFFFU, Gradient[2 * X2], T255);
+        uint32_t Hi = LerpRgb((uint32_t)(Pair >> 32) & 0xFFFFFFU, Gradient[2 * X2 + 1], T255);
+        Dst64[X2] = Lo | ((uint64_t)Hi << 32);
+      } else if (Pair == 0ULL) {
         Dst64[X2] = BlackPair;
       } else {
         uint32_t P0 = (uint32_t)(Pair & 0xFFFFFFU);
@@ -1228,7 +1319,7 @@ static void DissolveXiaomiSplashFrame(const uint32_t *SplashSrc, uint32_t T255) 
       }
     }
 #if defined(__aarch64__) && !defined(PIANO_HOST_FRAME_PTR)
-    PianoBootSelectCleanInvalPoC(Hw + (size_t)Y * FRAME_WIDTH, (uint64_t)FRAME_WIDTH * 4ULL);
+    PianoBootSelectCleanInvalPoC(Hw + (size_t)Y * PANEL_W, (uint64_t)PANEL_W * 4ULL);
 #endif
   }
 }
@@ -1331,6 +1422,15 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
   uint64_t PogoStartTick = PianoEarlyCounter();
   PianoEarlyPogoStart(&Pogo, PogoFwLz4, PogoFwLz4Bytes, Freq);
 
+  /* Reuse the original, still unmodified ABL splash for detection and dissolve.
+   * Only read it after CanDraw and successful MMU setup. Never write storage. */
+  PianoEarlyBlitRect64(GET_BACKBUF(), GET_HW_FB(), PANEL_W, PANEL_W, PANEL_W, PANEL_H);
+  unsigned Turn = PianoSplashRotation(GET_BACKBUF(), gOrientation);
+  if (Turn != ROTATION) {
+    PianoEarlySetMenuRotation(Turn);
+    ConfigureLayoutFromMeta(Meta, HiddenMask);
+  }
+
   /* 3. Silently pre-bake Nx2 card sprites while Xiaomi first splash stays rock-solid on screen */
   uint32_t CurFocus[MAX_CARDS];
   uint32_t StartFocus[MAX_CARDS];
@@ -1342,8 +1442,6 @@ unsigned PianoEarlyChoose(const void *Fdt, const PIANO_MULTI_META *Meta,
     BakeCardSprite(I, 0);
     BakeCardSprite(I, 1);
   }
-
-  CopyBufRect(GET_BACKBUF(), GET_HW_FB(), 0, 0, (int32_t)FRAME_WIDTH, (int32_t)FRAME_HEIGHT);
 
   /* Silent pre-warm while Xiaomi bootloader logo remains on screen (capped at 2.5 s) */
   int SkipIntro = 0;

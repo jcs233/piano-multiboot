@@ -20,16 +20,26 @@ uint32_t PianoBootRequestCrc32(const void *Record) {
 
 /* A stale or damaged preference must never invalidate a boot request. Bind
  * the marker to its page by copying the CRC of the validated record. */
-uint32_t PianoBootPageLanguage(const uint8_t *Page) {
-  return Le32(Page + 64) == 0x4E454D50U && Le32(Page + 68) == Le32(Page + 36)
-           ? PIANO_BOOT_SETTING_ENGLISH : 0U;
+uint32_t PianoBootPagePreferences(const uint8_t *Page) {
+  uint32_t Crc = Le32(Page + 36);
+  uint32_t Settings = Le32(Page + 64) == 0x4E454D50U && Le32(Page + 68) == Crc
+                        ? PIANO_BOOT_SETTING_ENGLISH : 0U;
+  /* PMR1..PMR7 are independent of PMEN. A damaged tag falls back to native. */
+  uint32_t Tag = Le32(Page + 72);
+  if ((Tag & 0xF8FFFFFFU) == 0x30524D50U && Le32(Page + 76) == (Crc ^ Tag))
+    Settings |= ((Tag >> 24) & 7U) << PIANO_BOOT_ROTATION_SHIFT;
+  return Settings;
 }
 
-void PianoBootPageSetLanguage(uint8_t *Page, uint32_t Settings) {
+void PianoBootPageSetPreferences(uint8_t *Page, uint32_t Settings) {
   int English = (Settings & PIANO_BOOT_SETTING_ENGLISH) != 0;
+  uint32_t Rotation = (Settings & PIANO_BOOT_ROTATION_MASK) >> PIANO_BOOT_ROTATION_SHIFT;
+  uint32_t Tag = Rotation ? 0x30524D50U | (Rotation << 24) : 0U;
   for (unsigned I = 0; I < 4; ++I) {
     Page[64 + I] = English ? (uint8_t)"PMEN"[I] : 0;
     Page[68 + I] = English ? Page[36 + I] : 0;
+    Page[72 + I] = (uint8_t)(Tag >> (8U * I));
+    Page[76 + I] = Rotation ? Page[36 + I] ^ Page[72 + I] : 0;
   }
 }
 
@@ -96,7 +106,7 @@ void PianoBootRequestReadFull(const void *Pages, const uint8_t Generation[16],
   }
   if (TargetOut) *TargetOut = Target[Pick];
   if (HiddenMaskOut) *HiddenMaskOut = Hidden[Pick] & ValidMask;
-  if (FlagsOut) *FlagsOut = Flags[Pick] | PianoBootPageLanguage(P + Pick * PIANO_BOOT_REQUEST_PAGE_BYTES);
+  if (FlagsOut) *FlagsOut = Flags[Pick] | PianoBootPagePreferences(P + Pick * PIANO_BOOT_REQUEST_PAGE_BYTES);
 }
 
 void PianoBootRequestReadForCount(const void *Pages, const uint8_t Generation[16],

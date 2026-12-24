@@ -95,6 +95,20 @@
             <button type="button" lang="en" data-menu-lang="en" aria-pressed="false">English</button>
           </div>
         </div>
+        <div id="rotation-row" class="menu-lang-row hidden">
+          <div>
+            <label for="menu-rotation"><strong data-i18n="rotationTitle">开机选单方向</strong></label>
+            <span id="rotation-draft" class="badge staged hidden" data-i18n="pending">未保存</span>
+            <p id="rotation-note" class="sec-sub"></p>
+          </div>
+          <select id="menu-rotation" aria-describedby="rotation-note">
+            <option value="auto" data-i18n="rotateAuto">跟随小米开机画面</option>
+            <option value="0" data-i18n="rotate0">横屏 · 0°</option>
+            <option value="90" data-i18n="rotate90">竖屏 · 90°</option>
+            <option value="180" data-i18n="rotate180">反向横屏 · 180°</option>
+            <option value="270" data-i18n="rotate270">反向竖屏 · 270°</option>
+          </select>
+        </div>
         <div class="action-bar hidden" id="boot-action-bar">
           <button id="btn-save" class="btn ghost" type="button" data-i18n="saveOnly">保存</button>
           <button id="btn-reboot" class="btn primary" type="button" data-i18n="saveReboot">保存并重启</button>
