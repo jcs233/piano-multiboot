@@ -14,7 +14,7 @@ case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 case "$DIST" in /*) ;; *) DIST="$PWD/$DIST" ;; esac
 VER=$(sed -n 's/^version=//p' "$ROOT/module/module.prop" | head -n 1 | tr -d '\r')
 VER_CODE=$(sed -n 's/^versionCode=//p' "$ROOT/module/module.prop" | head -n 1 | tr -d '\r')
-GH_REPO="${PIANO_GITHUB_REPO:-SKI-NIGHT/piano-multiboot}"
+GH_REPO="${PIANO_GITHUB_REPO:-jcs233/piano-multiboot}"
 
 mkdir -p "$OUT"
 PIANO_STAGE_DIR="$OUT" python3 "$ROOT/tools/build_module_zip.py"

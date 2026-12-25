@@ -336,11 +336,13 @@ POGO_SRC="$B/pogo_fw.lz4"
 [ -f "$POGO_SRC" ] || POGO_SRC="$F/pogo_fw.lz4"
 POGO_FW="$POGO_SRC" PIANO_STAGE_DIR="$TMP/stage" DIST_DIR="$TMP/dist" bash "$ROOT/tools/package_release.sh" >/dev/null
 python3 - "$TMP/dist" "$POGO_SRC" "$ROOT" <<'PY'
-import hashlib, json, sys, zipfile
+import hashlib, json, os, sys, zipfile
 from pathlib import Path
 dist, pogo, root = Path(sys.argv[1]), Path(sys.argv[2]).read_bytes(), Path(sys.argv[3])
-ver = next(l.split("=", 1)[1].strip() for l in (root / "module/module.prop").read_text().splitlines() if l.startswith("version="))
-assert ver == "2.1.1", ver
+props = dict(line.split("=", 1) for line in (root / "module/module.prop").read_text(encoding="utf-8").splitlines() if "=" in line)
+ver = props["version"]
+repo = os.environ.get("PIANO_GITHUB_REPO") or "jcs233/piano-multiboot"
+assert f"## v{ver} " in (root / "CHANGELOG.md").read_text(encoding="utf-8"), ver
 lite = dist / f"Piano-MultiBoot-Lite-v{ver}.zip"
 pc = dist / f"piano-multiboot-offline-pc-v{ver}.zip"
 assert not list(dist.glob("piano-multiboot-cli-arm64-*")), "CLI tarball should not be packaged"
@@ -366,8 +368,9 @@ with zipfile.ZipFile(lite) as z:
         if n.endswith((".sh", ".prop", ".html", ".css", ".js", ".json", ".md")):
             assert b"\r\n" not in data, n
     assert b"getevent" not in files["customize.sh"] + files["common.sh"]
-    assert b"version=2.1.1" in files["module.prop"]
-    assert b"updateJson=https://github.com/SKI-NIGHT/piano-multiboot/releases/latest/download/update.json" in files["module.prop"]
+    packaged = dict(line.split("=", 1) for line in files["module.prop"].decode("utf-8").splitlines() if "=" in line)
+    assert packaged["version"] == ver and packaged["versionCode"] == props["versionCode"]
+    assert packaged["updateJson"] == f"https://github.com/{repo}/releases/latest/download/update.json"
     check(files, "payload/")
 with zipfile.ZipFile(pc) as z:
     files = {n: z.read(n) for n in z.namelist()}
@@ -377,11 +380,11 @@ with zipfile.ZipFile(pc) as z:
 sums = (dist / "SHA256SUMS.txt").read_text().split("\n")
 for p in (lite, pc):
     assert any(hashlib.sha256(p.read_bytes()).hexdigest() in l and p.name in l for l in sums), p.name
-ver_code = int(next(l.split("=", 1)[1].strip() for l in (root / "module/module.prop").read_text().splitlines() if l.startswith("versionCode=")))
+ver_code = int(props["versionCode"])
 upd = json.loads((dist / "update.json").read_text(encoding="utf-8"))
 assert upd["version"] == ver and upd["versionCode"] == ver_code, upd
-assert upd["zipUrl"].endswith(f"/releases/download/v{ver}/Piano-MultiBoot-Lite-v{ver}.zip"), upd
-assert upd["changelog"].endswith(f"/v{ver}/CHANGELOG.md"), upd
+assert upd["zipUrl"] == f"https://github.com/{repo}/releases/download/v{ver}/{lite.name}", upd
+assert upd["changelog"] == f"https://raw.githubusercontent.com/{repo}/v{ver}/CHANGELOG.md", upd
 print("Release artifacts verified:", ", ".join(p.name for p in (lite, pc, dist / "update.json")))
 PY
 echo "Stage 10 PASSED"
